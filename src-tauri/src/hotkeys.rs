@@ -15,10 +15,7 @@ pub struct RegisteredHotkeys {
 }
 
 /// First candidate that is not taken, in the documented order.
-pub fn pick<'a>(
-    candidates: &[&'a str],
-    mut is_taken: impl FnMut(&str) -> bool,
-) -> Option<&'a str> {
+pub fn pick<'a>(candidates: &[&'a str], mut is_taken: impl FnMut(&str) -> bool) -> Option<&'a str> {
     candidates
         .iter()
         .copied()
