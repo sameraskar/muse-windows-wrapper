@@ -39,7 +39,7 @@ fn split_name(file_name: &str) -> (&str, Option<&str>) {
 pub fn file_name_from_url(url: &Url) -> String {
     let raw = url
         .path_segments()
-        .and_then(|segments| segments.next_back())
+        .and_then(|mut segments| segments.next_back())
         .unwrap_or_default();
     let decoded = percent_decode(raw);
     let cleaned: String = decoded
