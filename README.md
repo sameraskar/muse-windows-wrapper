@@ -176,7 +176,8 @@ Builds run on GitHub Actions, not on the target machine. The workflow in
 Pushing a `v*` tag runs `.github/workflows/release.yml`, which attaches the same
 installer to a GitHub release with the matching changelog section.
 
-Pinned versions: Tauri 2.9.5, tauri-build 2.5.3, Tauri CLI 2.9.6, the official
+Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official
 plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0,
-notification 2.8.1, opener 2.7.3, webview2-com 0.38.0 and windows 0.61.1 (the
-versions Tauri 2.9.5 itself resolves).
+notification 2.8.1, opener 2.7.3, webview2-com 0.39.1 and windows 0.62.2 (the
+versions Tauri 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12, which
+is why the first pin could not resolve at all).
