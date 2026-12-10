@@ -64,7 +64,6 @@ pub fn decide(phase: Phase, event: Event, keep_ready: bool) -> (Phase, Vec<Actio
 pub struct Paths {
     pub profile_gpu_on: PathBuf,
     pub profile_gpu_off: PathBuf,
-    pub log_dir: PathBuf,
     pub config_file: PathBuf,
 }
 

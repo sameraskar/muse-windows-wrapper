@@ -15,7 +15,10 @@ pub struct RegisteredHotkeys {
 }
 
 /// First candidate that is not taken, in the documented order.
-pub fn pick<'a>(candidates: &[&'a str], is_taken: impl Fn(&str) -> bool) -> Option<&'a str> {
+pub fn pick<'a>(
+    candidates: &[&'a str],
+    mut is_taken: impl FnMut(&str) -> bool,
+) -> Option<&'a str> {
     candidates
         .iter()
         .copied()
@@ -23,25 +26,30 @@ pub fn pick<'a>(candidates: &[&'a str], is_taken: impl Fn(&str) -> bool) -> Opti
 }
 
 fn register_one(app: &AppHandle, candidates: &[&str]) -> Option<Shortcut> {
-    for candidate in candidates {
+    let mut registered = None;
+    let chosen = pick(candidates, |candidate| {
         let shortcut: Shortcut = match candidate.parse() {
             Ok(shortcut) => shortcut,
             Err(error) => {
                 log::warn!("hotkey {candidate} could not be parsed: {error}");
-                continue;
+                return true;
             }
         };
-        match app.global_shortcut().register(shortcut.clone()) {
+        match app.global_shortcut().register(shortcut) {
             Ok(()) => {
-                log::info!("hotkey registered: {candidate}");
-                return Some(shortcut);
+                registered = Some(shortcut);
+                false
             }
             Err(error) => {
                 log::warn!("hotkey {candidate} is unavailable: {error}");
+                true
             }
         }
+    });
+    if let Some(candidate) = chosen {
+        log::info!("hotkey registered: {candidate}");
     }
-    None
+    registered
 }
 
 /// Registers both hotkeys, walking the fallback lists in order, and tells Samer

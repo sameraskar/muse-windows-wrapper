@@ -168,11 +168,16 @@ mod tests {
     #[test]
     fn round_trip_save_and_load() {
         let path = temp_config_path("round-trip");
-        let mut config = Config::default();
-        config.keep_ready = true;
-        config.window.x = Some(-1200);
-        config.window.y = Some(40);
-        config.window.maximized = true;
+        let config = Config {
+            keep_ready: true,
+            window: WindowState {
+                x: Some(-1200),
+                y: Some(40),
+                maximized: true,
+                ..WindowState::default()
+            },
+            ..Config::default()
+        };
         save(&path, &config).expect("save config");
         assert_eq!(load(&path), config);
     }

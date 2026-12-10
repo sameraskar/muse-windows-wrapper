@@ -43,7 +43,6 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         paths: Paths {
             profile_gpu_on: local.join("webview2"),
             profile_gpu_off: local.join("webview2-gpu-off"),
-            log_dir,
             config_file,
         },
         downloads_dir,
@@ -388,16 +387,13 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             first_hide_notice(app);
             hide_to_tray(app);
         }
-        WindowEvent::Resized(_) => {
-            if window.is_minimized().unwrap_or(false) {
-                let core = app.state::<AppCore>();
-                if core.phase_now() == Phase::Visible {
-                    log::info!("window minimized, suspending the webview");
-                    let actions = core.dispatch(Event::Hide);
-                    drop(core);
-                    for action in actions {
-                        apply(app, action);
-                    }
+        WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+            let core = app.state::<AppCore>();
+            if core.phase_now() == Phase::Visible {
+                log::info!("window minimized, suspending the webview");
+                let actions = core.dispatch(Event::Hide);
+                for action in actions {
+                    apply(app, action);
                 }
             }
         }
@@ -413,7 +409,6 @@ fn first_hide_notice(app: &AppHandle) {
     }
     config.first_hide_notice_shown = true;
     core.set_config(config);
-    drop(core);
     save_config(app);
     notify::toast(
         app,
@@ -453,7 +448,6 @@ fn start_threshold_watch(app: AppHandle) {
                 config.hidden_threshold_minutes
             );
             let actions = core.dispatch(Event::Threshold);
-            drop(core);
             for action in actions {
                 apply(&app, action);
             }
