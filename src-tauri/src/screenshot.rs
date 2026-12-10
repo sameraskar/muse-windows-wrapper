@@ -113,7 +113,7 @@ unsafe fn capture() -> Result<(), String> {
     }
     let result = (|| -> Result<(), String> {
         EmptyClipboard().map_err(|error| format!("could not clear the clipboard: {error}"))?;
-        SetClipboardData(CF_DIB.0, Some(HANDLE(global.0)))
+        SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(global.0)))
             .map_err(|error| format!("could not place the image on the clipboard: {error}"))?;
         Ok(())
     })();
