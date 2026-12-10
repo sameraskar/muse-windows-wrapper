@@ -44,7 +44,12 @@ pub fn file_name_from_url(url: &Url) -> String {
     let decoded = percent_decode(raw);
     let cleaned: String = decoded
         .chars()
-        .filter(|character| !matches!(character, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .filter(|character| {
+            !matches!(
+                character,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+            )
+        })
         .collect();
     let trimmed = cleaned.trim().trim_matches('.').to_string();
     if trimmed.is_empty() {

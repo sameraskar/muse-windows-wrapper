@@ -15,10 +15,7 @@ pub fn is_allowed_host(host: &str) -> bool {
 
 pub fn is_allowed(url: &Url) -> bool {
     matches!(url.scheme(), "https" | "http")
-        && url
-            .host_str()
-            .map(is_allowed_host)
-            .unwrap_or_default()
+        && url.host_str().map(is_allowed_host).unwrap_or_default()
 }
 
 /// Scheme and host only. Never the path, never the query, never anything typed.

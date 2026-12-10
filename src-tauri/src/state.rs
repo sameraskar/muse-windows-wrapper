@@ -129,10 +129,7 @@ mod tests {
     fn summoning_a_suspended_window_resumes_before_showing() {
         let (phase, actions) = decide(Phase::HiddenSuspended, Event::Summon, false);
         assert_eq!(phase, Phase::Visible);
-        assert_eq!(
-            actions,
-            vec![Action::Resume, Action::Show, Action::Focus]
-        );
+        assert_eq!(actions, vec![Action::Resume, Action::Show, Action::Focus]);
     }
 
     #[test]

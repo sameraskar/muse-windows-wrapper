@@ -144,7 +144,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         "downloads-folder" => {
             let dir = app.state::<AppCore>().downloads_dir.clone();
             let target = dir.to_string_lossy().to_string();
-            if let Err(error) = tauri_plugin_opener::OpenerExt::opener(app).open_path(target, None::<&str>) {
+            if let Err(error) =
+                tauri_plugin_opener::OpenerExt::opener(app).open_path(target, None::<&str>)
+            {
                 log::warn!("could not open downloads folder: {error}");
             }
         }

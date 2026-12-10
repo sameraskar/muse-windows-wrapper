@@ -94,8 +94,7 @@ pub fn save(path: &Path, config: &Config) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let text = serde_json::to_string_pretty(config)
-        .map_err(std::io::Error::other)?;
+    let text = serde_json::to_string_pretty(config).map_err(std::io::Error::other)?;
     fs::write(path, format!("{text}\n"))
 }
 
@@ -140,8 +139,11 @@ mod tests {
     #[test]
     fn partial_file_keeps_written_values_and_defaults_the_rest() {
         let path = temp_config_path("partial");
-        fs::write(&path, r#"{"hidden_threshold_minutes": 5, "keep_ready": true}"#)
-            .expect("write partial file");
+        fs::write(
+            &path,
+            r#"{"hidden_threshold_minutes": 5, "keep_ready": true}"#,
+        )
+        .expect("write partial file");
         let config = load(&path);
         assert_eq!(config.hidden_threshold_minutes, 5);
         assert!(config.keep_ready);

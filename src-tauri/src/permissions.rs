@@ -63,7 +63,10 @@ pub fn install(window: &WebviewWindow) {
 /// Microphone, camera and notifications for muse.ai only. Geolocation and
 /// clipboard reads are always denied. Everything else is left at the WebView2
 /// default.
-fn decide(kind: COREWEBVIEW2_PERMISSION_KIND, url: &tauri::Url) -> Option<COREWEBVIEW2_PERMISSION_STATE> {
+fn decide(
+    kind: COREWEBVIEW2_PERMISSION_KIND,
+    url: &tauri::Url,
+) -> Option<COREWEBVIEW2_PERMISSION_STATE> {
     let host = url.host_str().unwrap_or_default();
     let allowed_host = is_allowed_host(host);
 

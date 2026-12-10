@@ -25,8 +25,8 @@ pub fn suspend(window: &WebviewWindow) {
             };
             match core.cast::<ICoreWebView2_19>() {
                 Ok(core) => {
-                    if let Err(error) = core
-                        .SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
+                    if let Err(error) =
+                        core.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
                     {
                         log::warn!("could not set the memory usage target to low: {error}");
                     }

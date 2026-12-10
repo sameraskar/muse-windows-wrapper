@@ -3,9 +3,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
-use tauri::{
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
-};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent};
 
 use crate::config::{self, Config};
 use crate::state::{Action, AppCore, Event, Paths, Phase, AUTOSTART_ARG, START_URL, WINDOW_LABEL};
@@ -157,9 +155,8 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     if !config.gpu_acceleration {
         // Different browser arguments mean a different profile directory, which
         // is why the GPU off switch uses its own folder.
-        builder = builder.additional_browser_args(&format!(
-            "--disable-gpu {WRYS_DEFAULT_BROWSER_ARGS}"
-        ));
+        builder =
+            builder.additional_browser_args(&format!("--disable-gpu {WRYS_DEFAULT_BROWSER_ARGS}"));
     }
 
     if let (Some(x), Some(y)) = (config.window.x, config.window.y) {
@@ -330,7 +327,9 @@ pub fn screenshot_to_clipboard(app: &AppHandle) {
 
 pub fn quit(app: &AppHandle) {
     save_window_state(app);
-    app.state::<AppCore>().quitting.store(true, Ordering::SeqCst);
+    app.state::<AppCore>()
+        .quitting
+        .store(true, Ordering::SeqCst);
     log::info!("quitting");
     app.exit(0);
 }
