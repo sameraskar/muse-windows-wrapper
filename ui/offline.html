@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Muse - offline</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: #10161d;
+        color: #e8edf2;
+        font-family: "Segoe UI", sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      main {
+        max-width: 30rem;
+        padding: 2rem;
+        text-align: center;
+      }
+      h1 {
+        font-size: 1.5rem;
+        font-weight: 600;
+        margin: 0 0 0.75rem;
+      }
+      p {
+        color: #a9b6c4;
+        line-height: 1.5;
+        margin: 0 0 1.5rem;
+      }
+      a.retry {
+        display: inline-block;
+        padding: 0.6rem 1.4rem;
+        border-radius: 0.4rem;
+        background: #2b7fd4;
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      a.retry:hover {
+        background: #3a8de0;
+      }
+      small {
+        display: block;
+        margin-top: 1.5rem;
+        color: #6d7b89;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>muse.ai did not load</h1>
+      <p>
+        Muse could not reach muse.ai. Check the internet connection and try
+        again.
+      </p>
+      <a class="retry" href="https://muse.ai">Retry</a>
+      <small>Nothing you typed was lost from this window: only the page failed to load.</small>
+    </main>
+  </body>
+</html>

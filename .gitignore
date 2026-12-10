@@ -1,0 +1,16 @@
+# ML AI harness state, never committed
+/.mlai/
+
+# Rust and Tauri build output
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Node tooling for the Tauri CLI
+node_modules/
+package-lock.json
+
+# Local logs and stray OS files
+*.log
+.DS_Store
+Thumbs.db

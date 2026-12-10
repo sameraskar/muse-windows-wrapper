@@ -1,0 +1,53 @@
+# Changelog
+
+All user facing changes to Muse. Versions match the installer version.
+
+## [0.1.0] - prototype gate
+
+First build, made to prove the risky parts on the target machine before anything
+else is added.
+
+Added:
+
+- Tauri 2 shell (Rust) around muse.ai in the system WebView2 runtime, one window,
+  standard Windows title bar, minimum size 900x600.
+- Tray icon with Open Muse, Screenshot to clipboard, Keep ready, Start with
+  Windows, Open Downloads folder and Quit Muse. Left click toggles show and hide.
+  Closing with X hides to the tray and shows a one time notification explaining
+  where Muse went and how to quit.
+- Show and hide hotkey `Ctrl+Alt+M`, falling back to `Ctrl+Shift+M` and then
+  `Ctrl+Alt+Space`, and a notification naming the combination that registered.
+- Screenshot hotkey `Ctrl+Alt+S`, falling back to `Ctrl+Shift+S`, capturing the
+  primary screen to the clipboard as a bitmap and then summoning the window.
+- Weight ladder: visible, hidden and suspended (invisible controller, low memory
+  target, `TrySuspend`), hidden and destroyed after the threshold (default 30
+  minutes, configurable), and quit with nothing resident.
+- `Keep ready` toggle that prevents destruction, and a first summon after
+  destruction that recreates the window on the same profile.
+- Single instance: a second launch summons the running window, including from
+  the hidden or destroyed state.
+- Dedicated WebView2 profile at `%LOCALAPPDATA%\com.samer.musewrapper\webview2`,
+  so sign-in and remembered permissions survive restarts, tray hides and
+  recreation.
+- Permission decisions in Rust through WebView2's permission request event:
+  microphone, camera and notifications allowed for muse.ai only, geolocation and
+  clipboard reads denied, everything else left at the WebView2 default.
+- HTML5 drag and drop from Explorer by turning off Tauri's native drag handler,
+  and a working attach picker through the normal Windows file picker.
+- Downloads to the Downloads folder with the site's file name and numbered
+  copies on collision, plus a completion toast.
+- Navigation policy: muse.ai and subdomains stay in the window, everything else
+  opens in the default browser, blocked origins logged without paths.
+- Offline page with a retry link when muse.ai cannot be reached at startup.
+- One JSON config file with safe defaults, and one rotating log of 1 MB per file
+  with at most five files.
+
+Known limits in this build:
+
+- Unsent drafts, in-flight uploads and running voice recordings cannot be
+  detected from the shell without page injection, so the hidden threshold can
+  destroy a page in the middle of one. The threshold and Keep ready are the only
+  protections.
+- The installer is unsigned, so SmartScreen warns on first run.
+- Everything in this list is compiled and packaged by GitHub Actions; the
+  behaviour on the target machine is proven by the test script in TESTING.md.
