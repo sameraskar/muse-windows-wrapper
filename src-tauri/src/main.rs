@@ -13,8 +13,6 @@ mod tray;
 mod webview_windows;
 mod windowing;
 
-use tauri::Manager;
-
 fn main() {
     tauri::Builder::default()
         // The single instance plugin has to be first so a second launch reaches it.

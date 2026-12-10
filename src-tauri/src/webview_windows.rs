@@ -1,4 +1,4 @@
-use tauri::{Manager, WebviewWindow};
+use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
@@ -38,11 +38,7 @@ pub fn suspend(window: &WebviewWindow) {
             match core.cast::<ICoreWebView2_3>() {
                 Ok(core) => {
                     let handler = TrySuspendCompletedHandler::create(Box::new(|result, ok| {
-                        log::info!(
-                            "suspend completed hr=0x{:08x} successful={}",
-                            result.0,
-                            ok.as_bool()
-                        );
+                        log::info!("suspend completed {result:?} successful={ok}");
                         Ok(())
                     }));
                     match core.TrySuspend(&handler) {
@@ -93,17 +89,4 @@ pub fn resume(window: &WebviewWindow) {
     if let Err(error) = result {
         log::warn!("could not reach the webview to resume it: {error}");
     }
-}
-
-/// Kept for the state machine: whether the controller is currently visible.
-pub fn is_controller_visible(window: &WebviewWindow) -> bool {
-    let mut visible = false;
-    let _ = window.with_webview(|platform| {
-        let controller = platform.controller();
-        let mut value = windows::core::BOOL(0);
-        if unsafe { controller.IsVisible(&mut value) }.is_ok() {
-            visible = value.as_bool();
-        }
-    });
-    visible
 }

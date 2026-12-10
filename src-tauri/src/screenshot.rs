@@ -1,4 +1,4 @@
-use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::{HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
     ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
@@ -7,11 +7,16 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{
-    GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
-};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_DIB;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+
+// GlobalFree was dropped from the windows 0.62 bindings, so declare it against
+// kernel32 directly.
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GlobalFree(hmem: HGLOBAL) -> HGLOBAL;
+}
 
 /// Full primary screen, as a CF_DIB bitmap on the clipboard, so it pastes
 /// straight into a web composer.
@@ -87,7 +92,7 @@ unsafe fn capture() -> Result<(), String> {
         .map_err(|error| format!("could not allocate clipboard memory: {error}"))?;
     let target = GlobalLock(global);
     if target.is_null() {
-        let _ = GlobalFree(Some(global));
+        let _ = GlobalFree(global);
         return Err("could not lock the clipboard memory".to_string());
     }
     std::ptr::copy_nonoverlapping(
@@ -103,19 +108,19 @@ unsafe fn capture() -> Result<(), String> {
     let _ = GlobalUnlock(global);
 
     if let Err(error) = OpenClipboard(None) {
-        let _ = GlobalFree(Some(global));
+        let _ = GlobalFree(global);
         return Err(format!("could not open the clipboard: {error}"));
     }
     let result = (|| -> Result<(), String> {
         EmptyClipboard().map_err(|error| format!("could not clear the clipboard: {error}"))?;
-        SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(global.0)))
+        SetClipboardData(CF_DIB.0, Some(HANDLE(global.0)))
             .map_err(|error| format!("could not place the image on the clipboard: {error}"))?;
         Ok(())
     })();
     let _ = CloseClipboard();
 
     if result.is_err() {
-        let _ = GlobalFree(Some(global));
+        let _ = GlobalFree(global);
     }
 
     result

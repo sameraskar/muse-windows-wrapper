@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use tauri::AppHandle;
+use tauri::Manager;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
 use crate::{notify, windowing};
@@ -148,6 +149,6 @@ mod tests {
     #[test]
     fn no_candidate_leaves_the_hotkey_unregistered() {
         assert_eq!(pick(SHOW_HIDE_CANDIDATES, |_| true), None);
-        assert_eq!(pick::<'_>(&[], |_| false), None);
+        assert_eq!(pick(&[], |_| false), None);
     }
 }

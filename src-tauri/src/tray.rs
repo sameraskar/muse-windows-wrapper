@@ -5,7 +5,8 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::{windowing, AppCore};
+use crate::state::AppCore;
+use crate::windowing;
 
 pub struct TrayHandles {
     pub keep_ready: Mutex<CheckMenuItem<Wry>>,
