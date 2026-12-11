@@ -163,14 +163,6 @@ The next launch shows muse.ai signed out. Deleting the whole
 `%LOCALAPPDATA%\com.samer.musewrapper` folder clears the sign-in profile, the
 config and the logs together.
 
-## Downloads
-
-Files go to your Downloads folder with the name the site sends. An existing
-file is never overwritten: the second copy becomes `name (1).ext`, and names are
-reserved as soon as a download starts so two downloads can never share one. The
-chosen name and the WebView2 default path are logged, every toast logs whether
-Windows accepted it, and the tray menu has **Open Downloads folder**.
-
 ## External links
 
 Anything outside muse.ai and the Meta sign-in hosts opens in your default
@@ -188,10 +180,14 @@ The click forwarding script is a deliberate, approved exception to this
 project's no-injection rule. The rule stands everywhere else: no other script is
 registered, and the script has one job, forwarding an off-allowlist click.
 
-## Downloads folder
+## Downloads
 
 Downloads land in your own Downloads folder, the path Windows gives the WebView.
-On SAM_11 that is `D:\Downloads`.
+On SAM_11 that is `D:\Downloads`. Files keep the name the site sends. An
+existing file is never overwritten: the second copy becomes `name (1).ext`, and
+names are reserved as soon as a download starts so two downloads can never share
+one. The chosen name and the WebView2 default path are logged, every toast logs
+whether Windows accepted it, and the tray menu has **Open Downloads folder**.
 
 ## Known limits
 
