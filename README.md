@@ -32,9 +32,6 @@ capture-phase click listener that forwards outside links to your browser when th
 site's own script swallows the click. It reads nothing, writes nothing and sends
 nothing except that one `window.open`. It is described under External links.
 
-Version 1.0.0 is the first finished build. It is unsigned, so Windows SmartScreen
-will warn the first time it runs. Choose "More info" and then "Run anyway".
-
 Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
