@@ -27,8 +27,7 @@ use webview2_com::{
 use windows::core::{Interface, PCWSTR, PWSTR};
 
 use crate::downloads::{
-    clean_file_name, file_name_from_url, live_target, name_from_content_disposition,
-    suggested_name,
+    clean_file_name, file_name_from_url, live_target, name_from_content_disposition, suggested_name,
 };
 use crate::navigation::{is_allowed, origin_label};
 use crate::notify;
@@ -180,7 +179,9 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 });
                 let mut result_path = PWSTR::null();
                 let default_path = if unsafe { args.ResultFilePath(&mut result_path) }.is_ok() {
-                    unsafe { result_path.to_string() }.ok().filter(|path| !path.is_empty())
+                    unsafe { result_path.to_string() }
+                        .ok()
+                        .filter(|path| !path.is_empty())
                 } else {
                     None
                 };
@@ -236,16 +237,15 @@ fn install_click_forwarding(core: &ICoreWebView2) {
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let registered = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
-        |error_code, _id| {
+    let registered =
+        AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|error_code, _id| {
             if error_code.is_ok() {
                 log::info!("click forwarding script registered for every new document");
             } else {
                 log::warn!("click forwarding script not registered: {error_code:?}");
             }
             Ok(())
-        },
-    ));
+        }));
     if let Err(error) =
         unsafe { core.AddScriptToExecuteOnDocumentCreated(PCWSTR(script.as_ptr()), &registered) }
     {

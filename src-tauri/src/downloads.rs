@@ -197,7 +197,9 @@ mod tests {
     fn next_free_skips_every_taken_number() {
         let dir = temp_dir("next-free");
         let taken = [dir.join("a.txt"), dir.join("a (1).txt")];
-        let target = next_free(&dir, "a.txt", |candidate| taken.contains(&candidate.to_path_buf()));
+        let target = next_free(&dir, "a.txt", |candidate| {
+            taken.contains(&candidate.to_path_buf())
+        });
         assert_eq!(target, dir.join("a (2).txt"));
     }
 
