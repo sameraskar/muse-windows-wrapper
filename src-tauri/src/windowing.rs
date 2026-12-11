@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wind
 
 use crate::config::{self, Config};
 use crate::state::{Action, AppCore, Event, Paths, Phase, AUTOSTART_ARG, START_URL, WINDOW_LABEL};
-use crate::{downloads, hotkeys, logging, navigation, notify, permissions, screenshot, tray};
+use crate::{hotkeys, logging, navigation, notify, permissions, screenshot, tray, webview_hooks};
 
 /// Wry's own default string. Any argument string replaces it, so it is repeated
 /// here whenever a switch of our own is needed.
@@ -113,8 +113,6 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     };
 
     let navigation_app = app.clone();
-    let new_window_app = app.clone();
-    let download_app = app.clone();
     let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
         .title("Muse")
         .inner_size(config.window.width as f64, config.window.height as f64)
@@ -131,24 +129,8 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
                 return true;
             }
             log::info!("blocked navigation to {}", navigation::origin_label(url));
-            open_externally(&navigation_app, url.as_str());
+            webview_hooks::open_blocked(&navigation_app, url);
             false
-        })
-        .on_new_window(move |url, _features| {
-            if navigation::is_allowed(&url) {
-                if let Some(window) = new_window_app.get_webview_window(WINDOW_LABEL) {
-                    if let Err(error) = window.navigate(url) {
-                        log::warn!("could not open the link in the window: {error}");
-                    }
-                }
-            } else {
-                log::info!("blocked new window to {}", navigation::origin_label(&url));
-                open_externally(&new_window_app, url.as_str());
-            }
-            tauri::webview::NewWindowResponse::Deny
-        })
-        .on_download(move |_webview, event| {
-            downloads::on_download(&download_app, &downloads_dir, event)
         });
 
     if !config.gpu_acceleration {
@@ -171,17 +153,11 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
 
     let window = builder.build()?;
     permissions::install(&window);
+    webview_hooks::install(&window, app, &downloads_dir);
     window.show()?;
     window.set_focus()?;
     log::info!("window created");
     Ok(())
-}
-
-fn open_externally(app: &AppHandle, url: &str) {
-    use tauri_plugin_opener::OpenerExt;
-    if let Err(error) = app.opener().open_url(url, None::<&str>) {
-        log::warn!("could not open the link in the default browser: {error}");
-    }
 }
 
 fn position_is_on_screen(x: i32, y: i32, app: &AppHandle) -> bool {

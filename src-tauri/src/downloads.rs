@@ -1,9 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use tauri::webview::DownloadEvent;
-use tauri::{AppHandle, Url};
-
-use crate::notify;
+use tauri::Url;
 
 /// "clip.mp4" exists, so the next one becomes "clip (1).mp4". Nothing is ever
 /// silently overwritten.
@@ -42,7 +39,18 @@ pub fn file_name_from_url(url: &Url) -> String {
         .and_then(|mut segments| segments.next_back())
         .unwrap_or_default();
     let decoded = percent_decode(raw);
-    let cleaned: String = decoded
+    let cleaned = clean_file_name(&decoded);
+    if cleaned.is_empty() {
+        "download".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Strips the characters Windows refuses in a file name, decodes nothing, and
+/// trims leading and trailing dots so a name can never become `.` or `..`.
+pub fn clean_file_name(raw: &str) -> String {
+    let cleaned: String = raw
         .chars()
         .filter(|character| {
             !matches!(
@@ -51,11 +59,45 @@ pub fn file_name_from_url(url: &Url) -> String {
             )
         })
         .collect();
-    let trimmed = cleaned.trim().trim_matches('.').to_string();
-    if trimmed.is_empty() {
-        "download".to_string()
+    cleaned.trim().trim_matches('.').to_string()
+}
+
+/// The file name inside a `Content-Disposition` header, plain or RFC 5987
+/// encoded. `None` when the header carries no name.
+pub fn name_from_content_disposition(header: &str) -> Option<String> {
+    for part in header.split(';').skip(1) {
+        let part = part.trim();
+        let (key, value) = part.split_once('=')?;
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().trim_matches('"');
+        let decoded = if key == "filename*" {
+            match value.split_once("''") {
+                Some((_, encoded)) => percent_decode(encoded),
+                None => value.to_string(),
+            }
+        } else if key == "filename" {
+            percent_decode(value)
+        } else {
+            continue;
+        };
+        let cleaned = clean_file_name(&decoded);
+        if !cleaned.is_empty() {
+            return Some(cleaned);
+        }
+    }
+    None
+}
+
+/// The file name WebView2 suggests through `ResultFilePath`, when it carries a
+/// real name. The default it falls back to is a bare `download`, which is the
+/// same as having no suggestion.
+pub fn suggested_name(result_path: &str) -> Option<String> {
+    let file_name = Path::new(result_path).file_name()?.to_string_lossy();
+    let cleaned = clean_file_name(&file_name);
+    if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("download") {
+        None
     } else {
-        trimmed
+        Some(cleaned)
     }
 }
 
@@ -76,47 +118,6 @@ fn percent_decode(value: &str) -> String {
         index += 1;
     }
     String::from_utf8_lossy(&out).to_string()
-}
-
-pub fn on_download(app: &AppHandle, dir: &Path, event: DownloadEvent<'_>) -> bool {
-    match event {
-        DownloadEvent::Requested { url, destination } => {
-            let target = unique_path(dir, &file_name_from_url(&url));
-            log::info!("download requested, saving to {}", target.display());
-            *destination = target;
-            true
-        }
-        DownloadEvent::Finished { path, success, .. } => {
-            match (&path, success) {
-                (Some(path), true) => {
-                    log::info!("download finished: {}", path.display());
-                    let name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "the file".to_string());
-                    notify::toast(
-                        app,
-                        "Download complete",
-                        &format!("{name} is in your Downloads folder."),
-                    );
-                }
-                (_, true) => {
-                    log::info!("download finished but the path is unknown");
-                    notify::toast(
-                        app,
-                        "Download complete",
-                        "The file is in your Downloads folder.",
-                    );
-                }
-                (_, false) => {
-                    log::warn!("download failed");
-                    notify::toast(app, "Download failed", "The file was not saved.");
-                }
-            }
-            true
-        }
-        _ => true,
-    }
 }
 
 #[cfg(test)]
@@ -175,5 +176,35 @@ mod tests {
             .expect("url");
         assert!(!file_name_from_url(&url).contains('/'));
         assert!(!file_name_from_url(&url).contains('\\'));
+    }
+
+    #[test]
+    fn content_disposition_names_are_parsed() {
+        assert_eq!(
+            name_from_content_disposition("attachment; filename=\"clip (3).mp4\""),
+            Some("clip (3).mp4".to_string())
+        );
+        assert_eq!(
+            name_from_content_disposition("attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4"),
+            Some("قلم.mp4".to_string())
+        );
+        assert_eq!(
+            name_from_content_disposition("attachment; filename=\"../../evil.exe\""),
+            Some("evil.exe".to_string())
+        );
+        assert_eq!(name_from_content_disposition("attachment"), None);
+        assert_eq!(name_from_content_disposition(""), None);
+    }
+
+    #[test]
+    fn suggested_names_are_taken_from_the_path_tail() {
+        assert_eq!(
+            suggested_name(r"C:\Users\samer\Downloads\holiday clip.mp4"),
+            Some("holiday clip.mp4".to_string())
+        );
+        assert_eq!(suggested_name(""), None);
+        assert_eq!(suggested_name(r"C:\Users\samer\Downloads\download"), None);
+        assert_eq!(suggested_name(r"C:\Users\samer\Downloads\DOWNLOAD"), None);
+        assert_eq!(suggested_name("traversal/..\\evil:name.exe"), Some("evilname.exe".to_string()));
     }
 }

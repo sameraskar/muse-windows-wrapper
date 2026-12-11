@@ -2,6 +2,28 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [0.1.2] - external links and download names
+
+Fixes two 0.1.1 gate failures, both handled below Tauri, on the CoreWebView2
+itself.
+
+- External links. On SAM_11 a github.com link inside the window did nothing and
+  no blocked line appeared in the log, so the click never reached Tauri's
+  navigation or new-window handlers. A `NewWindowRequested` handler now logs
+  every request origin only; allowlisted URIs open in the existing window and
+  the rest go to the default browser with the result logged. WebView2 never
+  creates a window of its own. A two second URI dedupe keeps one click from
+  opening the browser twice when the Tauri fallback also fires.
+- Download names. muse.ai serves attachments as blob URLs, so the URL has no
+  file name and 0.1.1 always saved `download`, `download (1)`. A
+  `DownloadStarting` handler now takes the name from `ContentDisposition`, then
+  from WebView2's suggested `ResultFilePath`, then from the URL, cleans it the
+  same way and saves with the existing numbered-copy rule. The completion and
+  failure toasts follow the download operation state.
+- The Tauri `on_download` path was replaced by the direct handler so a file can
+  never be saved twice. The Tauri `on_new_window` path was removed for the same
+  reason; `on_navigation` stays as a fallback and shares the dedupe.
+
 ## [0.1.1] - Meta sign-in inside the window
 
 Fixes the 0.1.0 gate failure where the window stayed black and the sign-in flow

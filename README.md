@@ -10,14 +10,14 @@ The page itself is untouched: it is muse.ai, loaded in the system WebView2
 runtime. There is no page injection, no script that reads or rewrites the site,
 and the page gets no native API.
 
-Version 0.1.1 is the sign-in fix build on top of the 0.1.0 prototype gate. It is
-unsigned, so Windows SmartScreen will warn the first time it runs. Choose "More
-info" and then "Run anyway". There is no code signing certificate for this
-project.
+Version 0.1.2 is the link and download-name fix build on top of the 0.1.0
+prototype gate. It is unsigned, so Windows SmartScreen will warn the first time
+it runs. Choose "More info" and then "Run anyway". There is no code signing
+certificate for this project.
 
 ## Install
 
-1. Download `Muse_0.1.1_x64-setup.exe` from the GitHub Actions artifact or the
+1. Download `Muse_0.1.2_x64-setup.exe` from the GitHub Actions artifact or the
    release page.
 2. Run it. It installs per user, in your own AppData, with no administrator
    prompt.
@@ -149,19 +149,20 @@ config and the logs together.
 
 ## Downloads
 
-Files go to your Downloads folder with the site's own file name. An existing
-file is never overwritten: the second copy becomes `name (1).ext`. A toast
-appears when the download finishes, and the tray menu has **Open Downloads
-folder**.
+Files go to your Downloads folder with the name the site sends. An existing
+file is never overwritten: the second copy becomes `name (1).ext`. The chosen
+name is logged, and a toast appears when the download finishes. The tray menu
+has **Open Downloads folder**.
 
 ## External links
 
 Anything outside muse.ai and the Meta sign-in hosts opens in your default
-browser instead of inside the window. The window itself allows muse.ai,
+browser instead of inside the window, once per click even when the page opens it
+through a new window or a plain link. The window itself allows muse.ai,
 facebook.com, meta.com and instagram.com and their subdomains, so account sign-in
-finishes inside Muse. Blocked navigations are logged by origin only (scheme and
-host, never the path), so the sign-in allowlist can be completed from evidence
-if the flow ever needs one more host.
+finishes inside Muse. Every external request and blocked navigation is logged by
+origin only (scheme and host, never the path), so the allowlist can be completed
+from evidence if a flow ever needs one more host.
 
 ## What this build is not
 

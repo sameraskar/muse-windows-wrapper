@@ -10,6 +10,7 @@ mod permissions;
 mod screenshot;
 mod state;
 mod tray;
+mod webview_hooks;
 mod webview_windows;
 mod windowing;
 

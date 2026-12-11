@@ -1,4 +1,4 @@
-# Testing Muse 0.1.1 on SAM_11
+# Testing Muse 0.1.2 on SAM_11
 
 This script is written for you, not for a developer. Do the steps in order and
 write the result in the table. Nothing here needs a command prompt except where
@@ -8,7 +8,7 @@ it says so.
 
 - Download the installer from the GitHub Actions run for the build you are
   testing, or from the release page. The file is
-  `Muse_0.1.1_x64-setup.exe`.
+  `Muse_0.1.2_x64-setup.exe`.
 - Have Task Manager ready (right click the taskbar, Task Manager).
 - Have a stopwatch or a phone timer ready.
 - For the memory baseline, open muse.ai in Thorium in app mode so you compare
@@ -16,7 +16,7 @@ it says so.
 
 ## Install
 
-1. Double click `Muse_0.1.1_x64-setup.exe`.
+1. Double click `Muse_0.1.2_x64-setup.exe`.
 2. Windows SmartScreen appears because the installer is unsigned. Choose **More
    info**, then **Run anyway**. This is expected for this build.
 3. The installer is per user and does not ask for an administrator password.
@@ -59,8 +59,9 @@ Write down the SmartScreen text if it says anything unusual.
 ## Test 4: downloading
 
 1. Ask muse.ai for a download.
-2. The file should appear in `C:\Users\<you>\Downloads` with the site's file
-   name, and a Windows notification should appear when it finishes.
+2. The file should appear in `C:\Users\<you>\Downloads` with a real file name
+   and extension (0.1.1 saved everything as `download`, `download (1)`), and a
+   Windows notification should appear when it finishes.
 3. Download the same file again. The new copy should be `name (1).ext`, never an
    overwrite.
 4. Right click the tray icon, choose **Open Downloads folder**. Explorer should
@@ -68,11 +69,13 @@ Write down the SmartScreen text if it says anything unusual.
 
 ## Test 5: external links and blocked origins
 
-1. Click a link in muse.ai that points outside muse.ai. It should open in your
-   default browser, not inside the Muse window.
-2. If the sign-in flow ever gets stuck, open the log (path in Test 6) and search
-   for `blocked navigation`. It records the origin only, never the full address.
-   Send Samer any origin that the sign-in needed.
+1. Click a link in muse.ai that points outside muse.ai, a github.com link for
+   example. It should open in your default browser exactly once, not inside the
+   Muse window. The log should show `new window requested origin=` and then
+   either `opened in the default browser` or `could not open the default
+   browser`.
+2. If a link still does nothing, open the log (path in Test 6) and note whether
+   those two lines appear. Send Samer the log tail.
 
 ## Test 6: hide, destroy, summon, over and over
 
