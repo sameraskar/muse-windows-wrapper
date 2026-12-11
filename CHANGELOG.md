@@ -2,6 +2,31 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.0.0] - first finished release, Stage B
+
+The Stage A gate passed on SAM_11 on 2026-12-11 with 0.1.3, so 1.0.0 closes the
+remaining Stage B gaps and freezes the measured numbers as the regression bar.
+
+- Log rotation. The rename chain stopped one step early, so `muse.4.log` was
+  deleted on every rotation and never filled: four files were kept instead of the
+  documented five, and the oldest day of history went missing before its turn.
+  The chain now fills every archive slot, and two unit tests pin the plan and the
+  files actually left on disk.
+- GPU off sign-in warning. Turning `gpu_acceleration` off starts a separate
+  WebView2 profile, which begins signed out. Muse now logs that fact on every
+  start in that mode and shows one toast the first time the profile is created,
+  so the fresh sign-in is expected rather than surprising. On by default, so
+  nothing changes for anyone who leaves the setting alone.
+- Documentation. `README.md` is the final reader document: install including
+  SmartScreen, hotkeys, tray behaviour, the measured weight ladder, the config
+  reference, log location, the approved click script exception and the known
+  limits. `TESTING.md` is now the v1 acceptance script and carries the frozen
+  regression bar with the 2026-12-11 measurements, the gate history, and the
+  Windows notification settings check that must pass before a missing toast is
+  called a failure. `AGENTS.md` records the standing build, token, file and
+  release rules.
+- No behaviour proven at the Stage A gate changed in this version.
+
 ## [0.1.3] - link clicks, numbered downloads, toast proof
 
 Fixes three findings from the SAM_11 0.1.2 gate.

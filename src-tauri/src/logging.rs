@@ -34,21 +34,38 @@ impl FileLogger {
 
     fn rotate(&self, sink: &mut Sink) {
         sink.file = None;
-        let oldest = self.dir.join(format!("muse.{}.log", MAX_LOG_FILES - 1));
-        let _ = fs::remove_file(oldest);
-        for index in (1..MAX_LOG_FILES - 1).rev() {
-            let from = if index == 1 {
-                self.dir.join(LOG_NAME)
-            } else {
-                self.dir.join(format!("muse.{}.log", index - 1))
-            };
-            let to = self.dir.join(format!("muse.{}.log", index));
-            let _ = fs::rename(from, to);
-        }
-        let fresh = self.dir.join(LOG_NAME);
-        let _ = File::create(&fresh);
+        rotate_files(&self.dir);
         *sink = self.open();
     }
+}
+
+fn archive_name(index: usize) -> String {
+    format!("muse.{index}.log")
+}
+
+/// Rename steps, oldest first. `muse.log` becomes `muse.1.log` down to
+/// `muse.{MAX_LOG_FILES - 1}.log`, and the oldest archive is dropped first so
+/// exactly `MAX_LOG_FILES` files survive.
+pub fn rotation_plan(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
+    (1..MAX_LOG_FILES)
+        .rev()
+        .map(|index| {
+            let from = if index == 1 {
+                dir.join(LOG_NAME)
+            } else {
+                dir.join(archive_name(index - 1))
+            };
+            (from, dir.join(archive_name(index)))
+        })
+        .collect()
+}
+
+fn rotate_files(dir: &Path) {
+    let _ = fs::remove_file(dir.join(archive_name(MAX_LOG_FILES - 1)));
+    for (from, to) in rotation_plan(dir) {
+        let _ = fs::rename(from, to);
+    }
+    let _ = File::create(dir.join(LOG_NAME));
 }
 
 impl Log for FileLogger {
@@ -145,5 +162,57 @@ mod tests {
     fn timestamps_are_readable_utc() {
         assert_eq!(timestamp_utc(0), "1970-01-01 00:00:00Z");
         assert_eq!(timestamp_utc(1_767_225_600), "2026-01-01 00:00:00Z");
+    }
+
+    #[test]
+    fn rotation_plan_fills_every_archive_slot() {
+        let dir = std::path::Path::new("C:/logs");
+        let plan = rotation_plan(dir);
+        assert_eq!(plan.len(), MAX_LOG_FILES - 1);
+        assert_eq!(
+            plan.first().expect("oldest step").1,
+            dir.join("muse.4.log"),
+            "the oldest archive must be filled, not thrown away"
+        );
+        assert_eq!(
+            plan.last().expect("newest step"),
+            &(dir.join("muse.log"), dir.join("muse.1.log"))
+        );
+    }
+
+    #[test]
+    fn rotation_keeps_exactly_the_documented_file_count() {
+        let dir = std::env::temp_dir().join("muse-log-rotation-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+
+        for index in 1..MAX_LOG_FILES {
+            fs::write(dir.join(archive_name(index)), format!("archive {index}"))
+                .expect("write archive");
+        }
+        fs::write(dir.join(LOG_NAME), "current").expect("write current log");
+
+        rotate_files(&dir);
+
+        assert_eq!(
+            fs::read_to_string(dir.join("muse.1.log")).expect("read muse.1.log"),
+            "current"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("muse.4.log")).expect("read muse.4.log"),
+            "archive 3",
+            "the previous muse.3.log must become muse.4.log"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join(LOG_NAME)).expect("read the fresh log"),
+            "",
+            "rotation starts a fresh, empty muse.log"
+        );
+        let files = fs::read_dir(&dir)
+            .expect("list dir")
+            .filter_map(|entry| entry.ok())
+            .count();
+        assert_eq!(files, MAX_LOG_FILES);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

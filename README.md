@@ -7,25 +7,30 @@ with a tray icon, hotkeys, a screenshot shortcut and a shell that gets out of
 the way when the window is hidden.
 
 The page itself is untouched: it is muse.ai, loaded in the system WebView2
-runtime. There is no page injection, no script that reads or rewrites the site,
-and the page gets no native API.
+runtime. There is no native API for the page and no script that reads or rewrites
+the site. One exception, approved by the owner on 2026-12-11: a single
+capture-phase click listener that forwards outside links to your browser when the
+site's own script swallows the click. It reads nothing, writes nothing and sends
+nothing except that one `window.open`. It is described under External links.
 
-Version 0.1.3 is the link, numbering and toast proof build on top of the 0.1.0
-prototype gate. It is unsigned, so Windows SmartScreen will warn the first time
-it runs. Choose "More info" and then "Run anyway". There is no code signing
+Version 1.0.0 is the first finished build: the 0.1.3 gate build plus the closed
+Stage B gaps. It is unsigned, so Windows SmartScreen will warn the first time it
+runs. Choose "More info" and then "Run anyway". There is no code signing
 certificate for this project.
 
 ## Install
 
-1. Download `Muse_0.1.3_x64-setup.exe` from the GitHub Actions artifact or the
-   release page.
-2. Run it. It installs per user, in your own AppData, with no administrator
-   prompt.
-3. Start Muse from the Start menu. The first launch loads muse.ai and asks you
+1. Download `Muse_1.0.0_x64-setup.exe` from the release page (or from the latest
+   green Actions run, as a build artifact).
+2. Run it. If the blue SmartScreen box appears, choose **More info**, then
+   **Run anyway**. It appears because the installer is unsigned, not because
+   anything is wrong with the file.
+3. It installs per user, in your own AppData, with no administrator prompt.
+4. Start Muse from the Start menu. The first launch loads muse.ai and asks you
    to sign in on the site itself. Muse never sees the password.
 
-Uninstalling keeps your sign-in profile, because the profile lives outside the
-install folder.
+Uninstalling keeps your sign-in profile: the uninstaller asks about deleting
+application data and leaves it alone unless you tick the box.
 
 ## First five minutes
 
@@ -66,6 +71,17 @@ Muse has four states, and they are the whole point of the project:
 4. Quit. Nothing stays resident.
 
 The threshold is `hidden_threshold_minutes` in the config file.
+
+Measured weight on SAM_11 (i5-2400, 8 GB DDR3, HDD, Radeon HD 6450) on
+2026-12-11; these are the frozen v1 numbers, and `TESTING.md` holds the limits a
+later build may not exceed.
+
+| State | Measured | Limit |
+| --- | --- | --- |
+| Visible, resting | 657.7 MB total working set | 780 MB |
+| Hidden and suspended | 310.8 MB private total, 0% CPU | 400 MB, 0% CPU |
+| Destroyed | 7.4 MB, the Rust shell only | 25 MB |
+| Summon from destroyed | 7 to 10 seconds, still signed in | 20 seconds |
 
 **Unsent drafts are at risk.** The shell cannot tell whether a voice recording
 is running, an upload is in flight or a draft is unsent, because detecting that
@@ -168,11 +184,29 @@ account sign-in finishes inside Muse. Every external request and blocked
 navigation is logged by origin only (scheme and host, never the path), so the
 allowlist can be completed from evidence if a flow ever needs one more host.
 
-## What this build is not
+The click forwarding script is a deliberate, approved exception to this
+project's no-injection rule. The rule stands everywhere else: no other script is
+registered, and the script has one job, forwarding an off-allowlist click.
 
+## Downloads folder
+
+Downloads land in your own Downloads folder, the path Windows gives the WebView.
+On SAM_11 that is `D:\Downloads`.
+
+## Known limits
+
+- No local file bridge. Muse adds no native file picker of its own and no native
+  API to the page: uploads go through muse.ai's own file picker and drag and drop,
+  and the site's browser-side uploader does the rest.
+- An unsent draft, a running recording or an upload in flight is lost if the
+  window is destroyed at the threshold. Keep ready is the only protection.
+- Turning GPU acceleration off switches to a separate profile, so sign in once in
+  that mode; turning it back on returns to the normal, still signed in profile.
+  Muse warns with a toast the first time the GPU off profile is created.
 - No auto-updater, no Microsoft Store listing, no code signing.
 - No settings window. The tray toggles and the config file are the settings.
 - No watched folder, no screenshot region selection, no configurable hotkeys.
+- Toasts depend on Windows notification settings; see `TESTING.md`.
 - No telemetry and no analytics of any kind.
 
 ## Building it

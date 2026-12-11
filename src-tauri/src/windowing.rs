@@ -29,6 +29,21 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    let gpu_profile = local.join("webview2-gpu-off");
+    if !config.gpu_acceleration {
+        log::info!(
+            "gpu acceleration off, separate profile at {}",
+            gpu_profile.display()
+        );
+        if needs_gpu_sign_in_notice(config.gpu_acceleration, gpu_profile.exists()) {
+            notify::toast(
+                app,
+                "Muse: GPU acceleration is off",
+                "This mode keeps its own profile, so sign in to muse.ai once here.",
+            );
+        }
+    }
+
     let downloads_dir = app
         .path()
         .download_dir()
@@ -72,6 +87,12 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     start_threshold_watch(app.clone());
     Ok(())
+}
+
+/// The GPU-off mode keeps its own WebView2 profile, so the first start in that
+/// mode begins signed out. That is worth one toast, once.
+pub fn needs_gpu_sign_in_notice(gpu_acceleration: bool, profile_exists: bool) -> bool {
+    !gpu_acceleration && !profile_exists
 }
 
 fn sync_autostart(app: &AppHandle, config: &Config) {
@@ -448,5 +469,13 @@ mod tests {
     fn a_second_screen_counts_too() {
         let screens = [(0, 0, 1680, 1050), (1680, 0, 1920, 1080)];
         assert!(bounds_are_on_screen(2000, 100, &screens));
+    }
+
+    #[test]
+    fn the_gpu_sign_in_notice_fires_only_on_the_first_gpu_off_start() {
+        assert!(needs_gpu_sign_in_notice(false, false));
+        assert!(!needs_gpu_sign_in_notice(false, true));
+        assert!(!needs_gpu_sign_in_notice(true, false));
+        assert!(!needs_gpu_sign_in_notice(true, true));
     }
 }
