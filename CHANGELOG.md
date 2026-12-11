@@ -2,6 +2,24 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [0.1.1] - Meta sign-in inside the window
+
+Fixes the 0.1.0 gate failure where the window stayed black and the sign-in flow
+opened in the default browser.
+
+Changed:
+
+- Navigation allowlist now includes `facebook.com`, `meta.com` and
+  `instagram.com` and their subdomains, so the Meta account sign-in completes
+  inside the Muse window. `facebook.com` came from the blocked origin in the
+  0.1.0 log (`https://www.facebook.com`); `meta.com` and `instagram.com` are the
+  account pages the same flow can reach after the Facebook step. Every other
+  host still opens in the default browser and blocked origins are still logged
+  origin only.
+- Unit tests cover the three new hosts and the lookalikes
+  `facebook.com.example.com`, `notfacebook.com` and `meta.com.example.com` as
+  blocked.
+
 ## [0.1.0] - prototype gate
 
 First build, made to prove the risky parts on the target machine before anything

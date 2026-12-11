@@ -1,4 +1,4 @@
-# Testing Muse 0.1.0 on SAM_11
+# Testing Muse 0.1.1 on SAM_11
 
 This script is written for you, not for a developer. Do the steps in order and
 write the result in the table. Nothing here needs a command prompt except where
@@ -8,7 +8,7 @@ it says so.
 
 - Download the installer from the GitHub Actions run for the build you are
   testing, or from the release page. The file is
-  `Muse_0.1.0_x64-setup.exe`.
+  `Muse_0.1.1_x64-setup.exe`.
 - Have Task Manager ready (right click the taskbar, Task Manager).
 - Have a stopwatch or a phone timer ready.
 - For the memory baseline, open muse.ai in Thorium in app mode so you compare
@@ -16,7 +16,7 @@ it says so.
 
 ## Install
 
-1. Double click `Muse_0.1.0_x64-setup.exe`.
+1. Double click `Muse_0.1.1_x64-setup.exe`.
 2. Windows SmartScreen appears because the installer is unsigned. Choose **More
    info**, then **Run anyway**. This is expected for this build.
 3. The installer is per user and does not ask for an administrator password.
@@ -26,7 +26,10 @@ Write down the SmartScreen text if it says anything unusual.
 
 ## Test 1: sign in, and does it stick
 
-1. Sign in to muse.ai in the Muse window.
+1. Sign in to muse.ai in the Muse window. With 0.1.1 the Meta sign-in pages
+   stay inside the Muse window: facebook.com, meta.com and instagram.com are
+   allowed there, subdomains included. If the sign-in still opens in your
+   browser, note the blocked host from the log (Test 5 explains where it is).
 2. Close the window with X. Right click the tray icon, choose **Quit Muse**.
 3. Start Muse again. You should still be signed in.
 4. Set `hidden_threshold_minutes` to `1` in the config file (see Test 6 for the

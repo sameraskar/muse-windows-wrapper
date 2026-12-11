@@ -4,7 +4,15 @@ use tauri::Url;
 
 /// Hosts allowed inside the window. The sign in flow may need one more; add it
 /// narrowly here and record why in CHANGELOG.md.
-pub const ALLOWED_HOSTS: &[&str] = &["muse.ai"];
+pub const ALLOWED_HOSTS: &[&str] = &[
+    "muse.ai",
+    // Meta account sign in. facebook.com comes from the blocked origin in the
+    // 0.1.0 log; meta.com and instagram.com are the account pages the same flow
+    // can reach after the Facebook step. See CHANGELOG.md, 0.1.1.
+    "facebook.com",
+    "meta.com",
+    "instagram.com",
+];
 
 pub fn is_allowed_host(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
@@ -61,6 +69,22 @@ mod tests {
         assert!(!is_allowed(&parse("https://notmuse.ai")));
         assert!(!is_allowed(&parse("https://example.com/muse.ai")));
         assert!(!is_allowed(&parse("https://muse.ai.example")));
+    }
+
+    #[test]
+    fn meta_sign_in_hosts_are_allowed() {
+        assert!(is_allowed(&parse("https://www.facebook.com")));
+        assert!(is_allowed(&parse("https://accounts.meta.com")));
+        assert!(is_allowed(&parse("https://www.instagram.com")));
+        assert!(is_allowed(&parse("https://facebook.com/dialog/oauth")));
+    }
+
+    #[test]
+    fn meta_lookalike_hosts_are_blocked() {
+        assert!(!is_allowed(&parse("https://facebook.com.example.com")));
+        assert!(!is_allowed(&parse("https://notfacebook.com")));
+        assert!(!is_allowed(&parse("https://meta.com.example.com")));
+        assert!(!is_allowed(&parse("https://notinstagram.com")));
     }
 
     #[test]

@@ -10,13 +10,14 @@ The page itself is untouched: it is muse.ai, loaded in the system WebView2
 runtime. There is no page injection, no script that reads or rewrites the site,
 and the page gets no native API.
 
-Version 0.1.0 is the prototype gate build. It is unsigned, so Windows
-SmartScreen will warn the first time it runs. Choose "More info" and then "Run
-anyway". There is no code signing certificate for this project.
+Version 0.1.1 is the sign-in fix build on top of the 0.1.0 prototype gate. It is
+unsigned, so Windows SmartScreen will warn the first time it runs. Choose "More
+info" and then "Run anyway". There is no code signing certificate for this
+project.
 
 ## Install
 
-1. Download `Muse_0.1.0_x64-setup.exe` from the GitHub Actions artifact or the
+1. Download `Muse_0.1.1_x64-setup.exe` from the GitHub Actions artifact or the
    release page.
 2. Run it. It installs per user, in your own AppData, with no administrator
    prompt.
@@ -155,10 +156,12 @@ folder**.
 
 ## External links
 
-Anything outside muse.ai and its subdomains opens in your default browser
-instead of inside the window. Blocked navigations are logged by origin only
-(scheme and host, never the path), so the sign-in allowlist could be completed
-from evidence if muse.ai ever needs one more host.
+Anything outside muse.ai and the Meta sign-in hosts opens in your default
+browser instead of inside the window. The window itself allows muse.ai,
+facebook.com, meta.com and instagram.com and their subdomains, so account sign-in
+finishes inside Muse. Blocked navigations are logged by origin only (scheme and
+host, never the path), so the sign-in allowlist can be completed from evidence
+if the flow ever needs one more host.
 
 ## What this build is not
 
