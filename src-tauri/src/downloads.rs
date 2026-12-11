@@ -205,6 +205,9 @@ mod tests {
         assert_eq!(suggested_name(""), None);
         assert_eq!(suggested_name(r"C:\Users\samer\Downloads\download"), None);
         assert_eq!(suggested_name(r"C:\Users\samer\Downloads\DOWNLOAD"), None);
-        assert_eq!(suggested_name("traversal/..\\evil:name.exe"), Some("evilname.exe".to_string()));
+        assert_eq!(
+            suggested_name("traversal/..\\evil:name.exe"),
+            Some("evilname.exe".to_string())
+        );
     }
 }

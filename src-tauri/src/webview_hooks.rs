@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_4, ICoreWebView2DownloadOperation, COREWEBVIEW2_DOWNLOAD_STATE,
+    ICoreWebView2DownloadOperation, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
     COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
 };
 use webview2_com::{
@@ -95,8 +95,8 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
             }
         };
 
-        let new_window_handler = NewWindowRequestedEventHandler::create(Box::new(
-            move |_sender, args| {
+        let new_window_handler =
+            NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
                 let Some(args) = args else { return Ok(()) };
                 if let Err(error) = unsafe { args.SetHandled(true) } {
                     log::warn!("could not mark the new window handled: {error}");
@@ -107,7 +107,9 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     return Ok(());
                 }
                 let text = unsafe { uri.to_string() }.unwrap_or_default();
-                let Ok(url) = text.parse::<Url>() else { return Ok(()) };
+                let Ok(url) = text.parse::<Url>() else {
+                    return Ok(());
+                };
                 log::info!("new window requested origin={}", origin_label(&url));
                 if is_allowed(&url) {
                     if let Some(window) = hook_app.get_webview_window(WINDOW_LABEL) {
@@ -119,21 +121,21 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     open_blocked(&hook_app, &url);
                 }
                 Ok(())
-            },
-        ));
+            }));
         let mut token = 0i64;
-        if let Err(error) = unsafe { core.add_NewWindowRequested(&new_window_handler, &mut token) } {
+        if let Err(error) = unsafe { core.add_NewWindowRequested(&new_window_handler, &mut token) }
+        {
             log::warn!("new window handler not installed: {error}");
         }
 
-        let download_handler = DownloadStartingEventHandler::create(Box::new(
-            move |_sender, args| {
+        let download_handler =
+            DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
                 let Some(args) = args else { return Ok(()) };
                 let operation = unsafe { args.DownloadOperation() }.ok();
                 let url = download_url(operation.as_ref());
-                let disposition = operation
-                    .as_ref()
-                    .and_then(|operation| read_wide(|path| unsafe { operation.ContentDisposition(path) }));
+                let disposition = operation.as_ref().and_then(|operation| {
+                    read_wide(|path| unsafe { operation.ContentDisposition(path) })
+                });
                 let mut result_path = PWSTR::null();
                 let suggested = disposition
                     .as_deref()
@@ -169,12 +171,13 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     watch_download(&download_app, &operation, &name);
                 }
                 Ok(())
-            },
-        ));
+            }));
         let mut token = 0i64;
         match core.cast::<ICoreWebView2_4>() {
             Ok(core4) => {
-                if let Err(error) = unsafe { core4.add_DownloadStarting(&download_handler, &mut token) } {
+                if let Err(error) =
+                    unsafe { core4.add_DownloadStarting(&download_handler, &mut token) }
+                {
                     log::warn!("download handler not installed: {error}");
                 }
             }
@@ -209,7 +212,9 @@ fn watch_download(app: &AppHandle, operation: &ICoreWebView2DownloadOperation, n
     let app = app.clone();
     let name = name.to_string();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
-        let Some(operation) = sender else { return Ok(()) };
+        let Some(operation) = sender else {
+            return Ok(());
+        };
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE(0);
         if let Err(error) = unsafe { operation.State(&mut state) } {
             log::warn!("could not read the download state: {error}");
