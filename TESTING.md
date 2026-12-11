@@ -1,18 +1,22 @@
-# Testing Muse 1.0.0 on SAM_11
+# Testing Muse 1.0.0
 
-This is the v1 acceptance script. Do the steps in order, write the result in the
-table at the end, and compare weight against the frozen bar below. It is written
-for you, not for a developer: nothing here needs a command prompt except where
-it says so.
+This is the v1 acceptance script. Anyone can run it on their own Windows machine:
+do the steps in order, write the result in the table at the end, and compare
+weight against the frozen bar below. It is written for a tester, not a developer:
+nothing here needs a command prompt except where it says so.
 
 Installer for this run: `Muse_1.0.0_x64-setup.exe`, attached to the GitHub
 release `v1.0.0`.
 
 ## Frozen v1 regression bar
 
-Measured on SAM_11 (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, Radeon HD 6450,
-1680x1050) on 2026-12-11 against 0.1.3, and frozen as the bar 1.0.0 must hold.
-A later run that is worse than the limit column is a fail, whatever else passes.
+Reference measurements, taken on the project owner's test machine (Windows 11
+Pro, Intel i5-2400, 8 GB DDR3, hard disk, Radeon HD 6450, 1680x1050) on
+2026-12-11 against 0.1.3, and frozen as the bar 1.0.0 must hold. A later run on
+that machine that is worse than the limit column is a fail, whatever else passes.
+On other hardware, read the functional steps as the test and the numbers as the
+reference point: report your own figures next to the limit rather than comparing
+them directly.
 
 | Measure | v1 measured | Limit (fail above this) | How to read it |
 | --- | --- | --- | --- |
@@ -30,9 +34,9 @@ dictation; file picker and drag and drop; screenshot to the clipboard; external
 links open in the default browser on a normal click; downloads save with their
 real names and numbered copies.
 
-One item is still unconfirmed: **toast appearance on SAM_11**. Toasts are logged
-either way, so check the log before calling a missing toast a fail (see Before
-you start).
+One item was still unconfirmed on the reference machine: **toast appearance**.
+Toasts are logged either way, so check the log before calling a missing toast a
+fail (see Before you start).
 
 ## Gate history
 
@@ -88,9 +92,10 @@ Ctrl+click.
 ### 5. Downloads
 
 Download two files with the same name from the site. The first saves as
-`name.ext` in `D:\Downloads` (or your Downloads folder), the second as
-`name (1).ext`. No file is called `download`. A toast reports the result, and the
-log has one line per download with `notification shown` or the Windows error.
+`name.ext` in your Downloads folder (`D:\Downloads` on the reference machine), the
+second as `name (1).ext`. No file is called `download`. A toast reports the
+result, and the log has one line per download with `notification shown` or the
+Windows error.
 
 ### 6. Screenshot to clipboard
 

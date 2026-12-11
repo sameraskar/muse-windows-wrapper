@@ -1,22 +1,41 @@
 # Muse
 
-Muse is a personal, unofficial Windows desktop wrapper around
-[muse.ai](https://muse.ai). It is not made by, endorsed by or connected to
-muse.ai or Meta. It exists so one person, on one machine, gets a real window
-with a tray icon, hotkeys, a screenshot shortcut and a shell that gets out of
-the way when the window is hidden.
+**Unofficial.** Muse is not made by, endorsed by or connected to
+[muse.ai](https://muse.ai) or Meta.
+
+Muse is an unofficial Windows desktop wrapper for
+[muse.ai](https://muse.ai). It loads the real site in Windows' own WebView2
+runtime and adds what a browser tab cannot give you: a tray icon, global hotkeys,
+a screenshot shortcut straight to the clipboard, and a memory ladder that lets
+the app fall from a full page to a small background shell and back within
+seconds. Written in Rust with Tauri 2. MIT licensed.
+
+What that means in practice:
+
+- **A real window, not a browser tab.** muse.ai runs in the system WebView2
+  runtime that Windows already ships, so there is no bundled Chromium and no
+  second browser to update.
+- **Light when hidden.** Hide the window and the page is suspended like a
+  sleeping tab. Past the threshold the WebView is destroyed completely and only a
+  small Rust shell and the tray icon remain. Summoning brings it back signed in.
+- **Your session stays on your machine.** You sign in on muse.ai itself, inside
+  the window. The app never sees the password and never stores a credential. No
+  telemetry, no analytics, no update check, no accounts of its own.
+- **Per-user install, unsigned.** It installs into your own AppData with no
+  administrator prompt, and Windows SmartScreen warns on first run because the
+  installer has no code signing certificate.
 
 The page itself is untouched: it is muse.ai, loaded in the system WebView2
 runtime. There is no native API for the page and no script that reads or rewrites
-the site. One exception, approved by the owner on 2026-12-11: a single
+the site. One exception, approved by the project owner on 2026-12-11: a single
 capture-phase click listener that forwards outside links to your browser when the
 site's own script swallows the click. It reads nothing, writes nothing and sends
 nothing except that one `window.open`. It is described under External links.
 
-Version 1.0.0 is the first finished build: the 0.1.3 gate build plus the closed
-Stage B gaps. It is unsigned, so Windows SmartScreen will warn the first time it
-runs. Choose "More info" and then "Run anyway". There is no code signing
-certificate for this project.
+Version 1.0.0 is the first finished build. It is unsigned, so Windows SmartScreen
+will warn the first time it runs. Choose "More info" and then "Run anyway".
+
+Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
 
@@ -72,9 +91,10 @@ Muse has four states, and they are the whole point of the project:
 
 The threshold is `hidden_threshold_minutes` in the config file.
 
-Measured weight on SAM_11 (i5-2400, 8 GB DDR3, HDD, Radeon HD 6450) on
-2026-12-11; these are the frozen v1 numbers, and `TESTING.md` holds the limits a
-later build may not exceed.
+Measured on a reference machine (Windows 11 Pro, Intel i5-2400, 8 GB DDR3, hard
+disk, Radeon HD 6450) on 2026-12-11. These are the frozen v1 numbers, and
+`TESTING.md` holds the limits a later build may not exceed. Your own numbers will
+differ with the page you have open and the machine you run it on.
 
 | State | Measured | Limit |
 | --- | --- | --- |
@@ -151,6 +171,23 @@ destroy, recreate, hotkey registration, blocked navigation origins, navigation
 failures, download completion. Never page content, never full URLs, never
 anything you typed. Timestamps are UTC.
 
+## Reporting problems
+
+Open an issue at
+https://github.com/sameraskar/muse-windows-wrapper/issues and use the bug report
+template. It asks for the app version, your Windows version, what you clicked,
+what happened and the log tail from
+
+```
+%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log
+```
+
+Read the tail before you post it and remove anything personal. The log records
+origins and hosts only, never page text, but it does record local paths and file
+names.
+
+For a security issue, see `SECURITY.md`.
+
 ## Clearing sign-in
 
 Delete the WebView2 profile folder while Muse is not running:
@@ -182,8 +219,9 @@ registered, and the script has one job, forwarding an off-allowlist click.
 
 ## Downloads
 
-Downloads land in your own Downloads folder, the path Windows gives the WebView.
-On SAM_11 that is `D:\Downloads`. Files keep the name the site sends. An
+Downloads land in your own Downloads folder, the path Windows gives the WebView,
+for example `D:\Downloads` if that is where your Downloads folder lives. Files
+keep the name the site sends. An
 existing file is never overwritten: the second copy becomes `name (1).ext`, and
 names are reserved as soon as a download starts so two downloads can never share
 one. The chosen name and the WebView2 default path are logged, every toast logs
@@ -207,7 +245,7 @@ whether Windows accepted it, and the tray menu has **Open Downloads folder**.
 
 ## Building it
 
-Builds run on GitHub Actions, not on the target machine. The workflow in
+Builds run on GitHub Actions; a local Rust toolchain is optional. The workflow in
 `.github/workflows/build.yml` installs Node and Rust, generates the icon set from
 `src-tauri/icon-source.png`, runs `cargo fmt --check`, `cargo clippy -D warnings`,
 `cargo test` and `npx tauri build`, then uploads the NSIS installer artifact.
@@ -217,5 +255,9 @@ installer to a GitHub release with the matching changelog section.
 Pinned versions: Tauri 2.13.0, tauri-build 2.8.0, Tauri CLI 2.13.0, the official
 plugins global-shortcut 2.4.1, single-instance 2.5.5, autostart 2.7.0,
 notification 2.8.1, opener 2.7.3, webview2-com 0.39.1 and windows 0.62.2 (the
-versions Tauri 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12, which
-is why the first pin could not resolve at all).
+versions Tauri 2.13.0 itself resolves; autostart 2.7.0 needs tauri ^2.12). The
+build steps and the rules a change must follow are in `AGENTS.md`.
+
+## Licence
+
+MIT, copyright Samer Askar, 2026. See `LICENSE`.
