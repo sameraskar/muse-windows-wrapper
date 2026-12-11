@@ -17,16 +17,18 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2DownloadOperation, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
+    ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
     COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
 };
 use webview2_com::{
-    DownloadStartingEventHandler, NewWindowRequestedEventHandler, StateChangedEventHandler,
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
+    ExecuteScriptCompletedHandler, NewWindowRequestedEventHandler, StateChangedEventHandler,
 };
 use windows::core::{Interface, PCWSTR, PWSTR};
 
 use crate::downloads::{
-    clean_file_name, file_name_from_url, name_from_content_disposition, suggested_name, unique_path,
+    clean_file_name, file_name_from_url, live_target, name_from_content_disposition,
+    suggested_name,
 };
 use crate::navigation::{is_allowed, origin_label};
 use crate::notify;
@@ -34,6 +36,43 @@ use crate::state::WINDOW_LABEL;
 
 /// Two clicks this far apart with the same URI count as one click.
 pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Samer explicitly approved this one narrow exception to the no-injection
+/// rule on 2026-12-11: on 0.1.2 a github.com click and a Ctrl+click did
+/// nothing and logged nothing, while right-click then open in new window
+/// reached the WebView2 handler, so muse.ai's own script swallows the click
+/// before WebView2 sees a navigation. The script only forwards a plain http(s)
+/// anchor click whose host is outside the allowlist to `window.open`, which the
+/// NewWindowRequested handler turns into the default browser. It reads no page
+/// content, writes nothing to the DOM, sends nothing anywhere else, ignores
+/// allowlisted hosts, same-page anchors, other schemes and clicks without an
+/// anchor, and does nothing if it runs twice.
+pub const CLICK_FORWARD_SCRIPT: &str = r#"
+(() => {
+  if (window.__museExternalLinks) return;
+  window.__museExternalLinks = true;
+  const allowed = ["muse.ai", "facebook.com", "meta.com", "instagram.com"];
+  const isAllowed = (host) => {
+    const name = host.toLowerCase().replace(/\.$/, "");
+    return allowed.some((base) => name === base || name.endsWith("." + base));
+  };
+  document.addEventListener("click", (event) => {
+    let anchor = null;
+    const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+    for (const node of path) {
+      if (node && node.tagName === "A" && node.href) { anchor = node; break; }
+    }
+    if (!anchor) return;
+    let url;
+    try { url = new URL(anchor.href); } catch (_) { return; }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return;
+    if (isAllowed(url.hostname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.open(anchor.href, "_blank");
+  }, true);
+})();
+"#;
 
 static LAST_EXTERNAL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
@@ -95,6 +134,9 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
             }
         };
 
+        log::info!("downloads folder: {}", downloads_dir.display());
+        install_click_forwarding(&core);
+
         let new_window_handler =
             NewWindowRequestedEventHandler::create(Box::new(move |_sender, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -137,25 +179,24 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                     read_wide(|path| unsafe { operation.ContentDisposition(path) })
                 });
                 let mut result_path = PWSTR::null();
+                let default_path = if unsafe { args.ResultFilePath(&mut result_path) }.is_ok() {
+                    unsafe { result_path.to_string() }.ok().filter(|path| !path.is_empty())
+                } else {
+                    None
+                };
+                if let Some(path) = &default_path {
+                    log::info!("WebView2 default download path: {path}");
+                }
                 let suggested = disposition
                     .as_deref()
                     .and_then(name_from_content_disposition)
-                    .or_else(|| {
-                        if unsafe { args.ResultFilePath(&mut result_path) }.is_ok() {
-                            unsafe { result_path.to_string() }
-                                .ok()
-                                .as_deref()
-                                .and_then(suggested_name)
-                        } else {
-                            None
-                        }
-                    });
+                    .or_else(|| default_path.as_deref().and_then(suggested_name));
                 let name = cleaned_or_default(
                     &suggested
                         .or_else(|| url.as_ref().map(file_name_from_url))
                         .unwrap_or_default(),
                 );
-                let target = unique_path(&downloads_dir, &name);
+                let target = live_target(&downloads_dir, &name);
                 let wide: Vec<u16> = OsStr::new(&target)
                     .encode_wide()
                     .chain(std::iter::once(0))
@@ -187,6 +228,40 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
 
     if let Err(error) = result {
         log::warn!("webview hooks not installed, the Tauri fallback stays: {error}");
+    }
+}
+
+fn install_click_forwarding(core: &ICoreWebView2) {
+    let script: Vec<u16> = CLICK_FORWARD_SCRIPT
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let registered = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+        |error_code, _id| {
+            if error_code.is_ok() {
+                log::info!("click forwarding script registered for every new document");
+            } else {
+                log::warn!("click forwarding script not registered: {error_code:?}");
+            }
+            Ok(())
+        },
+    ));
+    if let Err(error) =
+        unsafe { core.AddScriptToExecuteOnDocumentCreated(PCWSTR(script.as_ptr()), &registered) }
+    {
+        log::warn!("click forwarding script not registered: {error}");
+    }
+
+    let executed = ExecuteScriptCompletedHandler::create(Box::new(|error_code, _result| {
+        if error_code.is_ok() {
+            log::info!("click forwarding script injected into the current page");
+        } else {
+            log::warn!("click forwarding script not injected: {error_code:?}");
+        }
+        Ok(())
+    }));
+    if let Err(error) = unsafe { core.ExecuteScript(PCWSTR(script.as_ptr()), &executed) } {
+        log::warn!("click forwarding script not injected: {error}");
     }
 }
 
@@ -290,6 +365,18 @@ mod tests {
             "https://x/",
             now
         ));
+    }
+
+    #[test]
+    fn click_script_covers_every_allowed_host() {
+        for host in crate::navigation::ALLOWED_HOSTS {
+            assert!(
+                CLICK_FORWARD_SCRIPT.contains(&format!("\"{host}\"")),
+                "the script must allow {host}"
+            );
+        }
+        assert!(CLICK_FORWARD_SCRIPT.contains("__museExternalLinks"));
+        assert!(CLICK_FORWARD_SCRIPT.contains("window.open(anchor.href, \"_blank\")"));
     }
 
     #[test]

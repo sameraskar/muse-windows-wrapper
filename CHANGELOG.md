@@ -2,6 +2,33 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [0.1.3] - link clicks, numbered downloads, toast proof
+
+Fixes three findings from the SAM_11 0.1.2 gate.
+
+- External links. On 0.1.2 a normal click and a Ctrl+click on a github.com link
+  did nothing and logged nothing, while right-click then open in new window
+  reached the WebView2 handler and opened the browser, so muse.ai's own script
+  swallows the click before WebView2 sees a navigation. Samer approved this one
+  narrow exception to the no-injection rule: a capture-phase click listener,
+  registered as a document-creation script, forwards a plain http or https
+  anchor click whose host is outside the allowlist to `window.open`, which the
+  existing handler turns into the default browser. It reads no page content,
+  writes nothing to the DOM, sends nothing anywhere other than that
+  `window.open`, runs once however often it is registered, and leaves
+  allowlisted links, same-page anchors, other schemes and anchor-less clicks
+  alone. Registration and injection log success or failure.
+- Download numbering. On 0.1.2 the second `download-test.txt` overwrote the
+  first and the log showed the same target twice: the live path only asked
+  whether the file existed when the download started, so two starts could pick
+  the same name. Targets are now reserved in the process before the file exists,
+  still numbered around files already on disk, and the WebView2 default path is
+  logged next to the chosen one.
+- Toasts. The toast call's own result was never logged, so nothing on SAM_11
+  could say whether Windows accepted it. `notification shown` or
+  `could not show notification` is now logged for every toast, the download
+  completion one and the screenshot one alike.
+
 ## [0.1.2] - external links and download names
 
 Fixes two 0.1.1 gate failures, both handled below Tauri, on the CoreWebView2

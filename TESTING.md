@@ -1,4 +1,4 @@
-# Testing Muse 0.1.2 on SAM_11
+# Testing Muse 0.1.3 on SAM_11
 
 This script is written for you, not for a developer. Do the steps in order and
 write the result in the table. Nothing here needs a command prompt except where
@@ -8,7 +8,7 @@ it says so.
 
 - Download the installer from the GitHub Actions run for the build you are
   testing, or from the release page. The file is
-  `Muse_0.1.2_x64-setup.exe`.
+  `Muse_0.1.3_x64-setup.exe`.
 - Have Task Manager ready (right click the taskbar, Task Manager).
 - Have a stopwatch or a phone timer ready.
 - For the memory baseline, open muse.ai in Thorium in app mode so you compare
@@ -16,7 +16,7 @@ it says so.
 
 ## Install
 
-1. Double click `Muse_0.1.2_x64-setup.exe`.
+1. Double click `Muse_0.1.3_x64-setup.exe`.
 2. Windows SmartScreen appears because the installer is unsigned. Choose **More
    info**, then **Run anyway**. This is expected for this build.
 3. The installer is per user and does not ask for an administrator password.
@@ -59,23 +59,30 @@ Write down the SmartScreen text if it says anything unusual.
 ## Test 4: downloading
 
 1. Ask muse.ai for a download.
-2. The file should appear in `C:\Users\<you>\Downloads` with a real file name
-   and extension (0.1.1 saved everything as `download`, `download (1)`), and a
+2. The file should appear in your Downloads folder with its real name, and a
    Windows notification should appear when it finishes.
-3. Download the same file again. The new copy should be `name (1).ext`, never an
-   overwrite.
-4. Right click the tray icon, choose **Open Downloads folder**. Explorer should
+3. Download the same file again. The new copy must be `name (1).ext` and the
+   first file must still be there. A third download makes `name (2).ext`.
+4. If no notification appeared, look in the log for `notification shown` or
+   `could not show notification`. If it says `notification shown`, Windows
+   accepted the toast and something hid it: check Focus Assist (turn it off or
+   set it to priority only), and Settings, System, Notifications, Muse, which
+   must be on. Only a `could not show notification` line is a Muse failure.
+5. Right click the tray icon, choose **Open Downloads folder**. Explorer should
    open there.
 
 ## Test 5: external links and blocked origins
 
-1. Click a link in muse.ai that points outside muse.ai, a github.com link for
-   example. It should open in your default browser exactly once, not inside the
-   Muse window. The log should show `new window requested origin=` and then
-   either `opened in the default browser` or `could not open the default
-   browser`.
-2. If a link still does nothing, open the log (path in Test 6) and note whether
-   those two lines appear. Send Samer the log tail.
+1. Click a github.com link in muse.ai with a normal click. It should open in
+   your default browser exactly once, not inside the Muse window.
+2. Repeat with Ctrl+click. Same result: one browser window.
+3. The log should show `click forwarding script registered`, then `new window
+   requested origin=`, then `opened in the default browser`.
+4. An allowlisted link (anything on muse.ai, facebook.com, meta.com or
+   instagram.com) must still open inside Muse, and a `#anchor` link must not open
+   a browser.
+5. If a link still does nothing, send Samer the log tail: the three lines above
+   say which layer stopped it.
 
 ## Test 6: hide, destroy, summon, over and over
 
