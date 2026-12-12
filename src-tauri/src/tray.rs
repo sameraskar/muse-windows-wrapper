@@ -56,8 +56,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.update_check_enabled,
         None::<&str>,
     )?;
-    let send_log =
-        MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
+    let send_log = MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
     let downloads = MenuItem::with_id(
         app,
         "downloads-folder",
@@ -157,9 +156,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             };
             match result {
                 Ok(()) => {
-                    windowing::change_config(app, |config| {
-                        config.start_with_windows = wanted
-                    });
+                    windowing::change_config(app, |config| config.start_with_windows = wanted);
                     log::info!("start with windows set to {wanted}");
                     if let Some(handles) = app.try_state::<TrayHandles>() {
                         if let Ok(item) = handles.start_with_windows.lock() {

@@ -28,8 +28,8 @@ use webview2_com::{
     ExecuteScriptCompletedHandler, NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
     ProcessFailedEventHandler, StateChangedEventHandler,
 };
-use windows::Win32::Foundation::BOOL;
 use windows::core::{Interface, PCWSTR, PWSTR};
+use windows::Win32::Foundation::BOOL;
 use windows::Win32::System::Com::CoTaskMemFree;
 
 use crate::downloads::{
@@ -235,33 +235,32 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
 
         // A dead renderer process leaves a blank window with no clue. The panic
         // hook covers the shell; this covers WebView2 itself.
-        let process_failed =
-            ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
-                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
-                if let Some(args) = args.as_ref() {
-                    let _ = unsafe { args.ProcessFailedKind(&mut kind) };
+        let process_failed = ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+            if let Some(args) = args.as_ref() {
+                let _ = unsafe { args.ProcessFailedKind(&mut kind) };
+            }
+            log::error!("the webview process failed (kind {})", kind.0);
+            let failed_app = failed_app.clone();
+            thread::spawn(move || {
+                if !crate::dialogs::ask_reload() {
+                    log::info!("the user kept the failed page as it is");
+                    return;
                 }
-                log::error!("the webview process failed (kind {})", kind.0);
-                let failed_app = failed_app.clone();
-                thread::spawn(move || {
-                    if !crate::dialogs::ask_reload() {
-                        log::info!("the user kept the failed page as it is");
-                        return;
-                    }
-                    let reload_app = failed_app.clone();
-                    let queued = failed_app.run_on_main_thread(move || {
-                        if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
-                            if let Err(error) = window.reload() {
-                                log::warn!("could not reload after a process failure: {error}");
-                            }
+                let reload_app = failed_app.clone();
+                let queued = failed_app.run_on_main_thread(move || {
+                    if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
+                        if let Err(error) = window.reload() {
+                            log::warn!("could not reload after a process failure: {error}");
                         }
-                    });
-                    if let Err(error) = queued {
-                        log::warn!("could not queue the reload: {error}");
                     }
                 });
-                Ok(())
-            }));
+                if let Err(error) = queued {
+                    log::warn!("could not queue the reload: {error}");
+                }
+            });
+            Ok(())
+        }));
         let mut token = 0i64;
         if let Err(error) = unsafe { core.add_ProcessFailed(&process_failed, &mut token) } {
             log::warn!("process failed handler not installed: {error}");
@@ -275,8 +274,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 let disposition = operation.as_ref().and_then(|operation| {
                     read_wide(|path| unsafe { operation.ContentDisposition(path) })
                 });
-                let default_path =
-                    read_wide(|path| unsafe { args.ResultFilePath(path) });
+                let default_path = read_wide(|path| unsafe { args.ResultFilePath(path) });
                 if let Some(path) = &default_path {
                     log::info!("WebView2 default download path: {path}");
                 }
@@ -360,7 +358,9 @@ fn install_click_forwarding(core: &ICoreWebView2) {
 /// Reads a WebView2 owned wide string and frees it. Every `PWSTR` the API hands
 /// back is allocated with `CoTaskMemAlloc`; reading it without freeing leaks
 /// once per event, and these events fire for every download and new window.
-pub(crate) fn read_wide(get: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>) -> Option<String> {
+pub(crate) fn read_wide(
+    get: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>,
+) -> Option<String> {
     let mut value = PWSTR::null();
     get(&mut value).ok()?;
     if value.is_null() {
@@ -471,7 +471,9 @@ mod tests {
 
     fn allowed_hosts_in_script(script: &str) -> Vec<String> {
         let marker = "const allowed = [";
-        let start = script.find(marker).expect("the script declares its allowlist");
+        let start = script
+            .find(marker)
+            .expect("the script declares its allowlist");
         let rest = &script[start + marker.len()..];
         let end = rest.find(']').expect("the allowlist ends");
         rest[..end]

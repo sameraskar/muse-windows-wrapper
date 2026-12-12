@@ -82,7 +82,8 @@ fn encode(text: &str) -> String {
 }
 
 fn write_archive(app: &AppHandle) -> Result<PathBuf, String> {
-    let logs = logging::log_directory().ok_or_else(|| "the log folder is not ready yet".to_string())?;
+    let logs =
+        logging::log_directory().ok_or_else(|| "the log folder is not ready yet".to_string())?;
     let folder = app
         .path()
         .app_local_data_dir()
@@ -225,9 +226,7 @@ fn dos_stamp(time: SystemTime) -> (u16, u16) {
     let minute = (time_of_day % 3_600) / 60;
     let second = time_of_day % 60;
     let time = ((hour as u16) << 11) | ((minute as u16) << 5) | (second as u16 / 2);
-    let date = (((year - 1980).clamp(0, 127) as u16) << 9)
-        | ((month as u16) << 5)
-        | (day as u16);
+    let date = (((year - 1980).clamp(0, 127) as u16) << 9) | ((month as u16) << 5) | (day as u16);
     (time, date)
 }
 
@@ -252,9 +251,9 @@ mod tests {
     #[test]
     fn issue_form_is_prefilled_and_percent_encoded() {
         let url = issue_url("1.1.0", "muse-support-20261212T101500Z.zip");
-        assert!(url.starts_with(
-            "https://github.com/sameraskar/muse-windows-wrapper/issues/new?title="
-        ));
+        assert!(
+            url.starts_with("https://github.com/sameraskar/muse-windows-wrapper/issues/new?title=")
+        );
         assert!(!url.contains(' '), "a query value cannot carry a raw space");
         assert!(url.contains("body="));
         assert!(url.contains("Muse%3A%201.1.0"));

@@ -99,7 +99,10 @@ impl AppCore {
 
     /// Reads, changes and writes the config as one step under one lock, so two
     /// changes made at the same moment cannot overwrite each other.
-    pub fn update_config<T>(&self, change: impl FnOnce(&mut Config) -> T) -> (T, std::io::Result<()>) {
+    pub fn update_config<T>(
+        &self,
+        change: impl FnOnce(&mut Config) -> T,
+    ) -> (T, std::io::Result<()>) {
         let mut config = self.config.lock().expect("config lock");
         let result = change(&mut config);
         config.sanitize();

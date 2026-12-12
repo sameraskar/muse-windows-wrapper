@@ -302,12 +302,14 @@ mod tests {
 
     #[test]
     fn the_encoded_name_wins_whatever_the_order() {
-        let encoded = "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=\"fallback.mp4\"";
+        let encoded =
+            "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=\"fallback.mp4\"";
         assert_eq!(
             name_from_content_disposition(encoded),
             Some("قلم.mp4".to_string())
         );
-        let plain_last = "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=fallback.mp4";
+        let plain_last =
+            "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=fallback.mp4";
         assert_eq!(
             name_from_content_disposition(plain_last),
             Some("قلم.mp4".to_string())

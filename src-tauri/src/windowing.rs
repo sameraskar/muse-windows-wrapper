@@ -179,10 +179,7 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
-    log::info!(
-        "window built in {} ms",
-        created_at.elapsed().as_millis()
-    );
+    log::info!("window built in {} ms", created_at.elapsed().as_millis());
     permissions::install(&window);
     webview_hooks::install(&window, app, &downloads_dir);
     window.show()?;
@@ -414,10 +411,8 @@ pub fn save_window_state(app: &AppHandle) {
         }
         if !config.window.maximized {
             if let Some((width, height)) = size {
-                config.window.width =
-                    width.round().max(config::MIN_WINDOW_WIDTH as f64) as u32;
-                config.window.height =
-                    height.round().max(config::MIN_WINDOW_HEIGHT as f64) as u32;
+                config.window.width = width.round().max(config::MIN_WINDOW_WIDTH as f64) as u32;
+                config.window.height = height.round().max(config::MIN_WINDOW_HEIGHT as f64) as u32;
             }
             if let Some((x, y)) = position {
                 config.window.x = Some(x);

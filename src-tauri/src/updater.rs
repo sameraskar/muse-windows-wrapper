@@ -149,7 +149,11 @@ async fn run(app: &AppHandle, manual: bool) -> Result<(), String> {
                 tauri_plugin_opener::OpenerExt::opener(app).open_url(url, None::<&str>)
             {
                 log::warn!("could not open the release notes: {error}");
-                notify::toast(app, "Muse updates", &format!("Could not open the notes: {error}"));
+                notify::toast(
+                    app,
+                    "Muse updates",
+                    &format!("Could not open the notes: {error}"),
+                );
             }
         }
     }
