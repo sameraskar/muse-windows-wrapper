@@ -57,17 +57,17 @@ pub fn suspend(window: &WebviewWindow) {
 }
 
 /// Brings the controller back, restores the memory target and resumes the page.
+/// The page must be resumed before the controller is shown: WebView2 treats a
+/// resume request on a visible controller as the wrong order.
 pub fn resume(window: &WebviewWindow) {
     let result = window.with_webview(|platform| {
         let controller = platform.controller();
         unsafe {
-            if let Err(error) = controller.SetIsVisible(true) {
-                log::warn!("could not show the webview controller: {error}");
-            }
             let core = match controller.CoreWebView2() {
                 Ok(core) => core,
                 Err(error) => {
                     log::warn!("resume skipped, no core webview: {error}");
+                    let _ = controller.SetIsVisible(true);
                     return;
                 }
             };
@@ -82,6 +82,9 @@ pub fn resume(window: &WebviewWindow) {
                 if let Err(error) = core.Resume() {
                     log::warn!("could not resume the page: {error}");
                 }
+            }
+            if let Err(error) = controller.SetIsVisible(true) {
+                log::warn!("could not show the webview controller: {error}");
             }
         }
     });

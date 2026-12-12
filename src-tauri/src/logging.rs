@@ -2,8 +2,10 @@ use log::{LevelFilter, Log, Metadata, Record};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static LOG_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 pub const MAX_LOG_BYTES: u64 = 1_000_000;
 /// muse.log plus muse.1.log through muse.4.log.
@@ -81,7 +83,7 @@ impl Log for FileLogger {
             "{} {:<5} {}\n",
             now_utc(),
             record.level().as_str(),
-            record.args()
+            redact(&record.args().to_string())
         );
         let mut sink = self.sink.lock().expect("log lock");
         if sink.written + line.len() as u64 > MAX_LOG_BYTES {
@@ -105,6 +107,7 @@ impl Log for FileLogger {
 /// Installs the one process wide logger. Called once, from setup.
 pub fn init(dir: &Path) {
     let _ = fs::create_dir_all(dir);
+    let _ = LOG_DIR.set(dir.to_path_buf());
     let logger = FileLogger {
         dir: dir.to_path_buf(),
         sink: Mutex::new(Sink {
@@ -117,6 +120,36 @@ pub fn init(dir: &Path) {
     if log::set_logger(logger).is_ok() {
         log::set_max_level(LevelFilter::Info);
     }
+}
+
+/// Where the rotating log files live, for the Send log report.
+pub fn log_directory() -> Option<PathBuf> {
+    LOG_DIR.get().cloned()
+}
+
+/// The current UTC time as "YYYY-MM-DD HH:MM:SSZ", same shape as log lines.
+pub fn now_iso() -> String {
+    now_utc()
+}
+
+/// A panic must leave a trace in the same rotating log the user can send in.
+/// The hook runs before the default handler prints, so the message and the
+/// source location are both captured.
+pub fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let message = if let Some(text) = info.payload().downcast_ref::<&str>() {
+            (*text).to_string()
+        } else if let Some(text) = info.payload().downcast_ref::<String>() {
+            text.clone()
+        } else {
+            "non string panic payload".to_string()
+        };
+        let location = info
+            .location()
+            .map(|site| format!("{}:{}:{}", site.file(), site.line(), site.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        log::error!("panic at {location}: {message}");
+    }));
 }
 
 fn now_utc() -> String {
@@ -137,6 +170,81 @@ fn timestamp_utc(seconds: u64) -> String {
         (rest % 3600) / 60,
         rest % 60
     )
+}
+
+/// Masks what should never leave the machine in a support log: emails, long
+/// tokens, URL query strings and the Windows user name inside a profile path.
+pub fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_inclusive(char::is_whitespace) {
+        let (body, tail) = match word.char_indices().find(|(_, c)| c.is_whitespace()) {
+            Some((index, _)) => (&word[..index], &word[index..]),
+            None => (word, ""),
+        };
+        out.push_str(&redact_word(body));
+        out.push_str(tail);
+    }
+    out
+}
+
+fn redact_word(word: &str) -> String {
+    if word.is_empty() {
+        return String::new();
+    }
+    let mut cleaned = mask_profile(word);
+    cleaned = mask_query(&cleaned);
+    if looks_like_secret(&cleaned) || looks_like_email(&cleaned) {
+        return "[redacted]".to_string();
+    }
+    cleaned
+}
+
+fn mask_profile(word: &str) -> String {
+    for marker in ["Users\\", "Users/"] {
+        if let Some(index) = word.find(marker) {
+            let start = index + marker.len();
+            let rest = &word[start..];
+            let end = rest
+                .find(['\\', '/'])
+                .map(|offset| start + offset)
+                .unwrap_or(word.len());
+            if end > start {
+                let mut masked = String::from(&word[..start]);
+                masked.push_str("<user>");
+                masked.push_str(&word[end..]);
+                return masked;
+            }
+        }
+    }
+    word.to_string()
+}
+
+fn mask_query(word: &str) -> String {
+    if let Some(question) = word.find('?') {
+        if word[..question].contains("://") {
+            let mut masked = String::from(&word[..question]);
+            masked.push_str("?[redacted]");
+            return masked;
+        }
+    }
+    word.to_string()
+}
+
+fn looks_like_email(word: &str) -> bool {
+    let trimmed = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '@' && c != '.');
+    match trimmed.split_once('@') {
+        Some((user, host)) => {
+            !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
+        }
+        None => false,
+    }
+}
+
+fn looks_like_secret(word: &str) -> bool {
+    let trimmed = word.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_');
+    trimmed.len() >= 24
+        && trimmed.chars().any(|c| c.is_ascii_digit())
+        && trimmed.chars().any(|c| c.is_ascii_alphabetic())
 }
 
 /// Howard Hinnant's days to civil date conversion.
@@ -162,6 +270,29 @@ mod tests {
     fn timestamps_are_readable_utc() {
         assert_eq!(timestamp_utc(0), "1970-01-01 00:00:00Z");
         assert_eq!(timestamp_utc(1_767_225_600), "2026-01-01 00:00:00Z");
+    }
+
+    #[test]
+    fn redaction_masks_tokens_emails_and_user_paths() {
+        let line = "blocked https://muse.ai/auth?token=abc123def456ghi789 \
+                    from C:\\Users\\samer\\AppData\\Muse contact samer@example.com \
+                    key ghp_0123456789abcdefghijklmnop";
+        let clean = redact(line);
+        assert!(!clean.contains("abc123def456ghi789"));
+        assert!(!clean.contains("samer@example.com"));
+        assert!(!clean.contains("ghp_0123456789abcdefghijklmnop"));
+        assert!(clean.contains("C:\\Users\\<user>\\AppData"));
+        assert!(clean.contains("https://muse.ai/auth?[redacted]"));
+    }
+
+    #[test]
+    fn redaction_keeps_ordinary_log_text_readable() {
+        let line = "could not close the window: the window is busy";
+        assert_eq!(redact(line), line);
+        assert_eq!(
+            redact("open https://muse.ai/library"),
+            "open https://muse.ai/library"
+        );
     }
 
     #[test]

@@ -1,15 +1,18 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod dialogs;
 mod downloads;
 mod hotkeys;
 mod logging;
 mod navigation;
 mod notify;
 mod permissions;
+mod report;
 mod screenshot;
 mod state;
 mod tray;
+mod updater;
 mod webview_hooks;
 mod webview_windows;
 mod windowing;
@@ -27,6 +30,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -36,6 +40,8 @@ fn main() {
         )
         .setup(|app| {
             windowing::setup(app.handle())?;
+            logging::install_panic_hook();
+            updater::start(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

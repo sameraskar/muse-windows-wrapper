@@ -21,6 +21,14 @@ pub struct Config {
     pub keep_ready: bool,
     pub start_with_windows: bool,
     pub first_hide_notice_shown: bool,
+    /// Automatic update checks. On by default; the tray can turn them off.
+    pub update_check_enabled: bool,
+    /// UTC timestamp of the last completed check, set by the shell.
+    pub last_update_check: Option<String>,
+    /// Version the user answered Later on. Manual checks still show it.
+    pub dismissed_version: Option<String>,
+    /// UTC timestamp of that Later answer.
+    pub dismissed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +62,10 @@ impl Default for Config {
             keep_ready: false,
             start_with_windows: false,
             first_hide_notice_shown: false,
+            update_check_enabled: true,
+            last_update_check: None,
+            dismissed_version: None,
+            dismissed_at: None,
         }
     }
 }
@@ -95,7 +107,26 @@ pub fn save(path: &Path, config: &Config) -> std::io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let text = serde_json::to_string_pretty(config).map_err(std::io::Error::other)?;
-    fs::write(path, format!("{text}\n"))
+    write_atomically(path, &format!("{text}\n"))
+}
+
+/// Writes to a sibling `.tmp` file, flushes it to disk, then renames it over the
+/// target. A crash halfway through leaves the previous file intact instead of a
+/// truncated one, and a reader never sees half a document.
+pub fn write_atomically(path: &Path, contents: &str) -> std::io::Result<()> {
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "config.json".to_string());
+    let mut temp = path.to_path_buf();
+    temp.set_file_name(format!("{file_name}.tmp"));
+    {
+        use std::io::Write;
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+    }
+    fs::rename(&temp, path)
 }
 
 #[cfg(test)]
@@ -107,6 +138,29 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");
         dir.join("config.json")
+    }
+
+    #[test]
+    fn an_atomic_write_replaces_the_file_and_leaves_no_temp_file() {
+        let path = temp_config_path("atomic");
+        write_atomically(&path, "{\"first\":true}").expect("first write");
+        write_atomically(&path, "{\"second\":true}").expect("second write");
+        assert_eq!(
+            fs::read_to_string(&path).expect("read back"),
+            "{\"second\":true}"
+        );
+        let dir = path.parent().expect("parent");
+        let leftovers: Vec<String> = fs::read_dir(dir)
+            .expect("list the folder")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.ends_with(".tmp"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "a temp file was left behind: {leftovers:?}"
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

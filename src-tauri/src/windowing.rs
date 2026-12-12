@@ -69,7 +69,6 @@ pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }),
         hidden_since: Mutex::new(None),
         destroy_allowed: std::sync::atomic::AtomicBool::new(false),
-        quitting: std::sync::atomic::AtomicBool::new(false),
     };
     app.manage(core);
 
@@ -115,8 +114,14 @@ fn sync_autostart(app: &AppHandle, config: &Config) {
 }
 
 pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
+    let created_at = std::time::Instant::now();
+    if app.get_webview_window(WINDOW_LABEL).is_some() {
+        log::warn!("a window already exists, not creating a second one");
+        return Ok(());
+    }
+    let core = app.state::<AppCore>();
+    core.destroy_allowed.store(false, Ordering::SeqCst);
     let (config, data_directory, downloads_dir) = {
-        let core = app.state::<AppCore>();
         let config = core.config_snapshot();
         let data_directory = if config.gpu_acceleration {
             core.paths.profile_gpu_on.clone()
@@ -126,14 +131,12 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
         (config, data_directory, core.downloads_dir.clone())
     };
 
-    let url = if navigation::start_url_reachable("muse.ai") {
-        WebviewUrl::External(START_URL.parse().expect("the start url is valid"))
-    } else {
-        log::warn!("muse.ai not reachable, showing the offline page");
-        WebviewUrl::App("offline.html".into())
-    };
+    // No reachability probe before the window. A DNS lookup plus a TCP connect
+    // ran on this thread and pushed the first paint back by seconds on a slow
+    // network. The window is built straight away on the real URL and a failed
+    // first load is swapped for the offline page by the navigation handler.
+    let url = WebviewUrl::External(START_URL.parse().expect("the start url is valid"));
 
-    let navigation_app = app.clone();
     let mut builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
         .title("Muse")
         .inner_size(config.window.width as f64, config.window.height as f64)
@@ -149,8 +152,11 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
             if navigation::is_allowed(url) {
                 return true;
             }
+            // A blocked navigation is only a log line. Opening the target in the
+            // default browser here let redirected navigations, subframes and ads
+            // launch the browser without a click; real clicks reach the browser
+            // through the click forwarder instead.
             log::info!("blocked navigation to {}", navigation::origin_label(url));
-            webview_hooks::open_blocked(&navigation_app, url);
             false
         });
 
@@ -173,11 +179,18 @@ pub fn create_window(app: &AppHandle) -> tauri::Result<()> {
     }
 
     let window = builder.build()?;
+    log::info!(
+        "window built in {} ms",
+        created_at.elapsed().as_millis()
+    );
     permissions::install(&window);
     webview_hooks::install(&window, app, &downloads_dir);
     window.show()?;
     window.set_focus()?;
-    log::info!("window created");
+    log::info!(
+        "window created and shown in {} ms",
+        created_at.elapsed().as_millis()
+    );
     Ok(())
 }
 
@@ -274,21 +287,57 @@ fn apply(app: &AppHandle, action: Action) {
 }
 
 fn destroy_window(app: &AppHandle) {
+    let core = app.state::<AppCore>();
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        // Nothing to close, so the phase can move straight on.
+        core.set_phase(Phase::Destroyed);
         return;
     };
-    let core = app.state::<AppCore>();
+    // A suspended controller cannot be resumed once it is gone, and TrySuspend
+    // has already been asked for by the Hide transition. Hiding here covers the
+    // path where the process was started hidden.
+    let _ = window.hide();
     core.destroy_allowed.store(true, Ordering::SeqCst);
     log::info!("destroying the window after the hidden threshold");
     if let Err(error) = window.close() {
+        // The window is alive and visible enough to be closed later, so the
+        // phase must not claim it is gone.
         log::warn!("could not close the window: {error}");
         core.destroy_allowed.store(false, Ordering::SeqCst);
+        core.set_phase(Phase::HiddenSuspended);
     }
+}
+
+/// Tray: Destroy now. The same path as the hidden threshold, on demand.
+pub fn destroy_now(app: &AppHandle) {
+    save_window_state(app);
+    let core = app.state::<AppCore>();
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        crate::webview_windows::suspend(&window);
+    }
+    core.set_phase(Phase::Destroying);
+    destroy_window(app);
 }
 
 /// Creating a window inside a synchronous handler is a deadlock risk on
 /// Windows, so recreation is queued to the main thread from a separate thread.
+/// `create_window` checks for an existing window, so a summon that arrives
+/// while the destroy is still in flight shows the live window instead of
+/// building a second one.
 fn recreate_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        // A destroy may already be in flight for this window. Showing it without
+        // clearing the flag would let that close land while the user is looking
+        // at it.
+        app.state::<AppCore>()
+            .destroy_allowed
+            .store(false, Ordering::SeqCst);
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        crate::webview_windows::resume(&window);
+        return;
+    }
     let handle = app.clone();
     thread::spawn(move || {
         let creator = handle.clone();
@@ -323,9 +372,6 @@ pub fn screenshot_to_clipboard(app: &AppHandle) {
 
 pub fn quit(app: &AppHandle) {
     save_window_state(app);
-    app.state::<AppCore>()
-        .quitting
-        .store(true, Ordering::SeqCst);
     log::info!("quitting");
     app.exit(0);
 }
@@ -338,32 +384,47 @@ pub fn save_config(app: &AppHandle) {
     }
 }
 
+/// Changes and writes the config as one locked step.
+pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
+    let core = app.state::<AppCore>();
+    let (_, saved) = core.update_config(change);
+    if let Err(error) = saved {
+        log::warn!("could not save the config: {error}");
+    }
+}
+
 pub fn save_window_state(app: &AppHandle) {
     let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
         return;
     };
-    let core = app.state::<AppCore>();
-    let mut config = core.config_snapshot();
     let scale = window.scale_factor().unwrap_or(1.0);
+    let maximized = window.is_maximized().ok();
+    let size = window.inner_size().ok().map(|size| {
+        let size = size.to_logical::<f64>(scale);
+        (size.width, size.height)
+    });
+    let position = window.outer_position().ok().map(|position| {
+        let position = position.to_logical::<f64>(scale);
+        (position.x.round() as i32, position.y.round() as i32)
+    });
 
-    if let Ok(maximized) = window.is_maximized() {
-        config.window.maximized = maximized;
-    }
-    if !config.window.maximized {
-        if let Ok(size) = window.inner_size() {
-            let size = size.to_logical::<f64>(scale);
-            config.window.width = size.width.round().max(config::MIN_WINDOW_WIDTH as f64) as u32;
-            config.window.height = size.height.round().max(config::MIN_WINDOW_HEIGHT as f64) as u32;
+    change_config(app, |config| {
+        if let Some(maximized) = maximized {
+            config.window.maximized = maximized;
         }
-        if let Ok(position) = window.outer_position() {
-            let position = position.to_logical::<f64>(scale);
-            config.window.x = Some(position.x.round() as i32);
-            config.window.y = Some(position.y.round() as i32);
+        if !config.window.maximized {
+            if let Some((width, height)) = size {
+                config.window.width =
+                    width.round().max(config::MIN_WINDOW_WIDTH as f64) as u32;
+                config.window.height =
+                    height.round().max(config::MIN_WINDOW_HEIGHT as f64) as u32;
+            }
+            if let Some((x, y)) = position {
+                config.window.x = Some(x);
+                config.window.y = Some(y);
+            }
         }
-    }
-
-    core.set_config(config);
-    save_config(app);
+    });
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -400,13 +461,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 fn first_hide_notice(app: &AppHandle) {
     let core = app.state::<AppCore>();
-    let mut config = core.config_snapshot();
-    if config.first_hide_notice_shown {
+    if core.config_snapshot().first_hide_notice_shown {
         return;
     }
-    config.first_hide_notice_shown = true;
-    core.set_config(config);
-    save_config(app);
     notify::toast(
         app,
         "Muse is still running",

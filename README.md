@@ -36,7 +36,7 @@ Built with: Tauri 2, WebView2 and Rust.
 
 ## Install
 
-1. Download `Muse_1.0.0_x64-setup.exe` from the release page (or from the latest
+1. Download `Muse_1.1.0_x64-setup.exe` from the release page (or from the latest
    green Actions run, as a build artifact).
 2. Run it. If the blue SmartScreen box appears, choose **More info**, then
    **Run anyway**. It appears because the installer is unsigned, not because
@@ -114,11 +114,38 @@ long recording or an unsent message, turn **Keep ready** on in the tray menu.
   default.
 - **Start with Windows**: when on, Muse starts in the tray at sign-in without
   creating a WebView until you summon it. Off by default.
+- **Check for updates**: a manual check, which runs even when automatic checks
+  are off.
+- **Check for updates automatically**: on by default. The shell checks once
+  shortly after startup and then at most once every 24 hours while Muse is
+  resident, including when the window is destroyed and only the tray is left.
+- **Save log for support**: zips the log files into the support folder, opens
+  that folder and opens a prefilled GitHub issue so you can attach the zip.
 - **Open Downloads folder**.
+- **Destroy now**: destroys the window and the WebView immediately instead of
+  waiting for the hidden threshold. The tray icon stays, and summoning recreates
+  the window.
 - **Quit Muse**: saves state and ends the process.
 
 A second launch of Muse does not start a second copy: it summons the window that
 is already running, even if that window is hidden or was destroyed.
+
+## Updates
+
+Muse updates itself from its own GitHub releases. The check is done by the Rust
+shell, never by the page: the remote muse.ai page has no Tauri API access at all,
+and the updater plugin is only reachable from the shell.
+
+When a newer version exists, a native Windows dialog offers **Update now**,
+**Later**, or **View release notes**. Update now downloads the signed installer
+and runs it in passive mode, which shows the installer progress without asking
+questions. Later records that version and stops the automatic prompt for it;
+manual checks still offer it.
+
+The installer signature is verified against a public key compiled into the app
+(`plugins.updater.pubkey` in `src-tauri/tauri.conf.json`), so a modified installer
+or a tampered update manifest is refused. The update endpoint is
+`https://github.com/sameraskar/muse-windows-wrapper/releases/latest/download/latest.json`.
 
 ## Configuration
 
@@ -143,6 +170,10 @@ defaults instead of failing.
 | `keep_ready` | boolean | `false` | Never destroy the WebView while hidden. |
 | `start_with_windows` | boolean | `false` | Start at sign-in, in the tray. |
 | `first_hide_notice_shown` | boolean | `false` | Set by Muse after the first X-to-tray notification. |
+| `update_check_enabled` | boolean | `true` | Automatic update checks, at most one every 24 hours. The tray toggle writes this. |
+| `last_update_check` | string or null | `null` | UTC timestamp of the last finished check, written by Muse. |
+| `dismissed_version` | string or null | `null` | Version you answered Later on. Automatic checks skip that version; manual checks still offer it. |
+| `dismissed_at` | string or null | `null` | UTC timestamp of that Later answer. |
 
 ### The GPU switch uses its own profile
 
@@ -218,11 +249,15 @@ registered, and the script has one job, forwarding an off-allowlist click.
 
 Downloads land in your own Downloads folder, the path Windows gives the WebView,
 for example `D:\Downloads` if that is where your Downloads folder lives. Files
-keep the name the site sends. An
-existing file is never overwritten: the second copy becomes `name (1).ext`, and
+keep the name the site sends, cleaned where Windows would refuse it: control
+characters and `\ / : * ? " < > |` are removed, Windows device names such as
+`CON` or `LPT1` become `download`, and a `Content-Disposition` header that only
+carries a bare token like `attachment` falls back to the name in the URL.
+An existing file is never overwritten: the second copy becomes `name (1).ext`, and
 names are reserved as soon as a download starts so two downloads can never share
-one. The chosen name and the WebView2 default path are logged, every toast logs
-whether Windows accepted it, and the tray menu has **Open Downloads folder**.
+one, and released when the download finishes, fails or is cancelled. The chosen
+name and the WebView2 default path are logged, every toast logs whether Windows
+accepted it, and the tray menu has **Open Downloads folder**.
 
 ## Known limits
 
@@ -234,8 +269,11 @@ whether Windows accepted it, and the tray menu has **Open Downloads folder**.
 - Turning GPU acceleration off switches to a separate profile, so sign in once in
   that mode; turning it back on returns to the normal, still signed in profile.
   Muse warns with a toast the first time the GPU off profile is created.
-- No auto-updater, no Microsoft Store listing, no code signing.
-- No settings window. The tray toggles and the config file are the settings.
+- The installer and the exe are not Authenticode signed, so SmartScreen may warn
+  on first install. The update itself is signed with the project's updater key
+  and checked before it runs.
+- No Microsoft Store listing, no settings window. The tray toggles and the config
+  file are the settings.
 - No watched folder, no screenshot region selection, no configurable hotkeys.
 - Toasts depend on Windows notification settings; see `TESTING.md`.
 - No telemetry and no analytics of any kind.

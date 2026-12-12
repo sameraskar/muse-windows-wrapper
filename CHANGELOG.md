@@ -2,6 +2,43 @@
 
 All user facing changes to Muse. Versions match the installer version.
 
+## [1.1.0] - automatic updates and crash visibility
+
+The update path, the crash path and the download path are finished in this
+release.
+
+- Automatic updates. A native dialog offers Update now, Later or View release
+  notes. Update now installs a signed NSIS installer in passive mode. The shell
+  checks shortly after startup and then at most every 24 hours while Muse is
+  resident, including when the window is destroyed and only the tray remains.
+  Later records that version so automatic checks stop offering it; manual checks
+  still do. The tray gains Check for updates, Check for updates automatically
+  and Destroy now.
+- Crash visibility. A panic in the shell now writes its location and message to
+  the same rotating log, instead of disappearing. When the WebView2 process
+  itself dies, the failure is logged and Muse offers to reload the page.
+- Save log for support. The tray action zips the log files, opens the support
+  folder and opens a prefilled GitHub issue, so a report arrives with the
+  version and the log attached by hand.
+- Downloads. The name the site sends is cleaned before it is used: control
+  characters, path separators and Windows reserved names are removed, a bare
+  token such as `attachment` never becomes the file name, and `filename*` wins
+  over `filename` in `Content-Disposition`. The reserved name is released when
+  a download finishes, fails or is cancelled, so the next download of the same
+  name does not take a numbered copy.
+- Permissions. Microphone and camera are granted to muse.ai only. The sign-in
+  hosts that stay inside the window get no native permission at all.
+- Startup. The reachability probe that ran before the window was created is
+  gone. It blocked the first paint on a slow network; the window now opens
+  immediately and a failed first load shows the offline page instead. Build and
+  show timings are logged.
+- Reliability. A summon during an in-flight destroy no longer leaves a window
+  that a later close destroys without hiding to the tray. Config writes are
+  atomic, so a crash mid-write cannot leave a half written file. Clipboard
+  writes retry when another process holds the clipboard. WebView2 strings are
+  freed after reading, so the permission, download and new window handlers no
+  longer leak.
+
 ## [1.0.0] - first finished release, Stage B
 
 The Stage A gate passed on SAM_11 on 2026-12-11 with 0.1.3, so 1.0.0 closes the

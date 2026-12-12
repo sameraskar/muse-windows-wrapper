@@ -16,12 +16,34 @@ is useful, but read it first and remove anything personal.
 
 ## What the app does with your data
 
-- No telemetry, no analytics, no crash reporting, no update check.
-- Nothing is sent anywhere except what muse.ai itself loads in the window.
+- No telemetry, no analytics, no crash reporting service. A panic is written to
+  the local log only.
+- The only network requests Muse makes on its own are update checks against
+  `https://github.com/sameraskar/muse-windows-wrapper/releases`, once shortly
+  after startup and then at most once every 24 hours, and only when automatic
+  update checks are on. Nothing about you is sent: the request carries no
+  identifiers, and the response is a public release manifest.
+- Nothing else is sent anywhere except what muse.ai itself loads in the window.
 - No native API is exposed to the page. The page is muse.ai in the system
-  WebView2 runtime and cannot call into the Rust side.
+  WebView2 runtime and cannot call into the Rust side. Update checks, the support
+  log and every tray action run in the shell, so a compromised page cannot reach
+  the updater.
+- Native permissions are narrower than the navigation allowlist. Microphone and
+  camera are granted to `muse.ai` only; `facebook.com`, `meta.com` and
+  `instagram.com` stay inside the window for sign in and receive no native
+  permission of any kind. Everything else, including geolocation and clipboard
+  reads, is denied.
 - One script is injected, and it does one thing: a capture-phase click listener
   that forwards an off-allowlist link click to your default browser with
   `window.open`. It reads no page content, changes no DOM and sends nothing else.
+  Its host list is generated from the same Rust constant the navigation check
+  uses, and a test fails if the two ever disagree.
+- Updates are only installed when the signature on the installer matches the
+  public key compiled into the app (`plugins.updater.pubkey` in
+  `src-tauri/tauri.conf.json`). A tampered manifest, a tampered installer or a
+  redirect to another host is refused before anything runs. The private key
+  exists only as a GitHub Actions secret and is never written into the repository
+  or the installer.
 - The only local data is the WebView2 profile (your muse.ai session), the config
-  file and the log, all under `%LOCALAPPDATA%\com.samer.musewrapper`.
+  file, the log and any support zip you ask for, all under
+  `%LOCALAPPDATA%\com.samer.musewrapper`.

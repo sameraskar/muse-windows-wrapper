@@ -107,8 +107,29 @@ unsafe fn capture() -> Result<(), String> {
     );
     let _ = GlobalUnlock(global);
 
-    if let Err(error) = OpenClipboard(None) {
+    // Another process can hold the clipboard for a few milliseconds at a time.
+    // Five tries over a quarter of a second is enough without freezing the UI.
+    let mut opened = false;
+    let mut last_error = None;
+    for attempt in 0..5 {
+        match OpenClipboard(None) {
+            Ok(()) => {
+                opened = true;
+                break;
+            }
+            Err(error) => {
+                last_error = Some(error);
+                if attempt < 4 {
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                }
+            }
+        }
+    }
+    if !opened {
         let _ = GlobalFree(global);
+        let error = last_error
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "the clipboard stayed locked".to_string());
         return Err(format!("could not open the clipboard: {error}"));
     }
     let result = (|| -> Result<(), String> {

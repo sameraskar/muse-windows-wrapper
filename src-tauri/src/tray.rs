@@ -6,11 +6,12 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::state::AppCore;
-use crate::windowing;
+use crate::{report, updater, windowing};
 
 pub struct TrayHandles {
     pub keep_ready: Mutex<CheckMenuItem<Wry>>,
     pub start_with_windows: Mutex<CheckMenuItem<Wry>>,
+    pub update_checks: Mutex<CheckMenuItem<Wry>>,
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
@@ -40,6 +41,23 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         config.start_with_windows,
         None::<&str>,
     )?;
+    let check_updates = MenuItem::with_id(
+        app,
+        "check-updates",
+        "Check for updates",
+        true,
+        None::<&str>,
+    )?;
+    let update_checks = CheckMenuItem::with_id(
+        app,
+        "check-updates-auto",
+        "Check for updates automatically",
+        true,
+        config.update_check_enabled,
+        None::<&str>,
+    )?;
+    let send_log =
+        MenuItem::with_id(app, "send-log", "Save log for support", true, None::<&str>)?;
     let downloads = MenuItem::with_id(
         app,
         "downloads-folder",
@@ -47,6 +65,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let destroy_now = MenuItem::with_id(app, "destroy-now", "Destroy now", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Muse", true, None::<&str>)?;
     let first_separator = PredefinedMenuItem::separator(app)?;
     let second_separator = PredefinedMenuItem::separator(app)?;
@@ -58,7 +77,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &first_separator,
             &keep_ready,
             &start_with_windows,
+            &check_updates,
+            &update_checks,
+            &send_log,
             &downloads,
+            &destroy_now,
             &second_separator,
             &quit,
         ])
@@ -90,6 +113,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(TrayHandles {
         keep_ready: Mutex::new(keep_ready),
         start_with_windows: Mutex::new(start_with_windows),
+        update_checks: Mutex::new(update_checks),
     });
     Ok(())
 }
@@ -98,23 +122,34 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "open" => windowing::summon(app),
         "screenshot" => windowing::screenshot_to_clipboard(app),
+        "check-updates" => updater::check_from_menu(app),
+        "check-updates-auto" => {
+            let core = app.state::<AppCore>();
+            let wanted = !core.config_snapshot().update_check_enabled;
+            windowing::change_config(app, |config| config.update_check_enabled = wanted);
+            log::info!("automatic update checks set to {wanted}");
+            if let Some(handles) = app.try_state::<TrayHandles>() {
+                if let Ok(item) = handles.update_checks.lock() {
+                    let _ = item.set_checked(wanted);
+                }
+            }
+        }
+        "send-log" => report::save_support_log(app),
+        "destroy-now" => windowing::destroy_now(app),
         "keep-ready" => {
             let core = app.state::<AppCore>();
-            let mut config = core.config_snapshot();
-            config.keep_ready = !config.keep_ready;
-            core.set_config(config.clone());
-            windowing::save_config(app);
-            log::info!("keep ready set to {}", config.keep_ready);
+            let wanted = !core.config_snapshot().keep_ready;
+            windowing::change_config(app, |config| config.keep_ready = wanted);
+            log::info!("keep ready set to {wanted}");
             if let Some(handles) = app.try_state::<TrayHandles>() {
                 if let Ok(item) = handles.keep_ready.lock() {
-                    let _ = item.set_checked(config.keep_ready);
+                    let _ = item.set_checked(wanted);
                 }
             }
         }
         "start-with-windows" => {
             let core = app.state::<AppCore>();
-            let mut config = core.config_snapshot();
-            let wanted = !config.start_with_windows;
+            let wanted = !core.config_snapshot().start_with_windows;
             let result = if wanted {
                 app.autolaunch().enable()
             } else {
@@ -122,9 +157,9 @@ fn on_menu(app: &AppHandle, id: &str) {
             };
             match result {
                 Ok(()) => {
-                    config.start_with_windows = wanted;
-                    core.set_config(config.clone());
-                    windowing::save_config(app);
+                    windowing::change_config(app, |config| {
+                        config.start_with_windows = wanted
+                    });
                     log::info!("start with windows set to {wanted}");
                     if let Some(handles) = app.try_state::<TrayHandles>() {
                         if let Ok(item) = handles.start_with_windows.lock() {

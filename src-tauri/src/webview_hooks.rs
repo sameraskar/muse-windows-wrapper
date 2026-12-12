@@ -11,23 +11,30 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2DownloadOperation, ICoreWebView2_4, COREWEBVIEW2_DOWNLOAD_STATE,
     COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND,
 };
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, DownloadStartingEventHandler,
-    ExecuteScriptCompletedHandler, NewWindowRequestedEventHandler, StateChangedEventHandler,
+    ExecuteScriptCompletedHandler, NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
+    ProcessFailedEventHandler, StateChangedEventHandler,
 };
+use windows::Win32::Foundation::BOOL;
 use windows::core::{Interface, PCWSTR, PWSTR};
+use windows::Win32::System::Com::CoTaskMemFree;
 
 use crate::downloads::{
-    clean_file_name, file_name_from_url, live_target, name_from_content_disposition, suggested_name,
+    clean_file_name, file_name_from_url, live_target, name_from_content_disposition, release,
+    suggested_name,
 };
 use crate::navigation::{is_allowed, origin_label};
 use crate::notify;
@@ -35,6 +42,10 @@ use crate::state::WINDOW_LABEL;
 
 /// Two clicks this far apart with the same URI count as one click.
 pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
+
+/// Set while the offline page is showing, so a second failed load does not send
+/// the window back to it again and again.
+static OFFLINE_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// Samer explicitly approved this one narrow exception to the no-injection
 /// rule on 2026-12-11: on 0.1.2 a github.com click and a Ctrl+click did
@@ -46,11 +57,11 @@ pub const DEDUPE_WINDOW: Duration = Duration::from_secs(2);
 /// content, writes nothing to the DOM, sends nothing anywhere else, ignores
 /// allowlisted hosts, same-page anchors, other schemes and clicks without an
 /// anchor, and does nothing if it runs twice.
-pub const CLICK_FORWARD_SCRIPT: &str = r#"
+pub const CLICK_FORWARD_TEMPLATE: &str = r#"
 (() => {
   if (window.__museExternalLinks) return;
   window.__museExternalLinks = true;
-  const allowed = ["muse.ai", "facebook.com", "meta.com", "instagram.com"];
+  const allowed = [__MUSE_ALLOWED_HOSTS__];
   const isAllowed = (host) => {
     const name = host.toLowerCase().replace(/\.$/, "");
     return allowed.some((base) => name === base || name.endsWith("." + base));
@@ -72,6 +83,17 @@ pub const CLICK_FORWARD_SCRIPT: &str = r#"
   }, true);
 })();
 "#;
+
+/// The allowlist in the injected script is generated from the Rust constant, so
+/// the page and the shell can never disagree about which hosts stay inside.
+pub fn click_forward_script() -> String {
+    let hosts = crate::navigation::ALLOWED_HOSTS
+        .iter()
+        .map(|host| format!("{host:?}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    CLICK_FORWARD_TEMPLATE.replace("__MUSE_ALLOWED_HOSTS__", &hosts)
+}
 
 static LAST_EXTERNAL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 
@@ -120,6 +142,8 @@ pub fn open_blocked(app: &AppHandle, url: &Url) {
 /// Installs the handlers on every created window, recreations included.
 pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
     let hook_app = app.clone();
+    let nav_app = app.clone();
+    let failed_app = app.clone();
     let download_app = app.clone();
     let downloads_dir = downloads_dir.to_path_buf();
 
@@ -142,12 +166,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 if let Err(error) = unsafe { args.SetHandled(true) } {
                     log::warn!("could not mark the new window handled: {error}");
                 }
-                let mut uri = PWSTR::null();
-                if let Err(error) = unsafe { args.Uri(&mut uri) } {
-                    log::warn!("new window request without a URI: {error}");
-                    return Ok(());
-                }
-                let text = unsafe { uri.to_string() }.unwrap_or_default();
+                let text = read_wide(|uri| unsafe { args.Uri(uri) }).unwrap_or_default();
                 let Ok(url) = text.parse::<Url>() else {
                     return Ok(());
                 };
@@ -169,6 +188,85 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
             log::warn!("new window handler not installed: {error}");
         }
 
+        // The startup network probe that used to decide between muse.ai and the
+        // offline page is gone: it blocked the first paint. The page now says so
+        // itself when its first load fails, and only once per outage.
+        let navigation_handler =
+            NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+                let (Some(sender), Some(args)) = (sender, args) else {
+                    return Ok(());
+                };
+                let mut success = BOOL(1);
+                let _ = unsafe { args.IsSuccess(&mut success) };
+                let source = read_wide(|url| unsafe { sender.Source(url) }).unwrap_or_default();
+                let host = match Url::parse(&source) {
+                    Ok(url) => url.host_str().unwrap_or_default().to_string(),
+                    Err(_) => String::new(),
+                };
+                if success.as_bool() {
+                    if crate::navigation::is_muse_host(&host) {
+                        OFFLINE_SHOWN.store(false, Ordering::SeqCst);
+                    }
+                    return Ok(());
+                }
+                if !crate::navigation::is_muse_host(&host)
+                    || OFFLINE_SHOWN.swap(true, Ordering::SeqCst)
+                {
+                    return Ok(());
+                }
+                log::warn!("muse.ai did not load, showing the offline page");
+                match crate::navigation::OFFLINE_PAGE.parse::<Url>() {
+                    Ok(url) => {
+                        if let Some(window) = nav_app.get_webview_window(WINDOW_LABEL) {
+                            if let Err(error) = window.navigate(url) {
+                                log::warn!("could not show the offline page: {error}");
+                            }
+                        }
+                    }
+                    Err(error) => log::warn!("the offline page address is invalid: {error}"),
+                }
+                Ok(())
+            }));
+        let mut token = 0i64;
+        if let Err(error) = unsafe { core.add_NavigationCompleted(&navigation_handler, &mut token) }
+        {
+            log::warn!("navigation handler not installed: {error}");
+        }
+
+        // A dead renderer process leaves a blank window with no clue. The panic
+        // hook covers the shell; this covers WebView2 itself.
+        let process_failed =
+            ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND(0);
+                if let Some(args) = args.as_ref() {
+                    let _ = unsafe { args.ProcessFailedKind(&mut kind) };
+                }
+                log::error!("the webview process failed (kind {})", kind.0);
+                let failed_app = failed_app.clone();
+                thread::spawn(move || {
+                    if !crate::dialogs::ask_reload() {
+                        log::info!("the user kept the failed page as it is");
+                        return;
+                    }
+                    let reload_app = failed_app.clone();
+                    let queued = failed_app.run_on_main_thread(move || {
+                        if let Some(window) = reload_app.get_webview_window(WINDOW_LABEL) {
+                            if let Err(error) = window.reload() {
+                                log::warn!("could not reload after a process failure: {error}");
+                            }
+                        }
+                    });
+                    if let Err(error) = queued {
+                        log::warn!("could not queue the reload: {error}");
+                    }
+                });
+                Ok(())
+            }));
+        let mut token = 0i64;
+        if let Err(error) = unsafe { core.add_ProcessFailed(&process_failed, &mut token) } {
+            log::warn!("process failed handler not installed: {error}");
+        }
+
         let download_handler =
             DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -177,14 +275,8 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 let disposition = operation.as_ref().and_then(|operation| {
                     read_wide(|path| unsafe { operation.ContentDisposition(path) })
                 });
-                let mut result_path = PWSTR::null();
-                let default_path = if unsafe { args.ResultFilePath(&mut result_path) }.is_ok() {
-                    unsafe { result_path.to_string() }
-                        .ok()
-                        .filter(|path| !path.is_empty())
-                } else {
-                    None
-                };
+                let default_path =
+                    read_wide(|path| unsafe { args.ResultFilePath(path) });
                 if let Some(path) = &default_path {
                     log::info!("WebView2 default download path: {path}");
                 }
@@ -210,7 +302,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
                 }
                 log::info!("download starting, saving to {}", target.display());
                 if let Some(operation) = operation {
-                    watch_download(&download_app, &operation, &name);
+                    watch_download(&download_app, &operation, &name, target);
                 }
                 Ok(())
             }));
@@ -233,7 +325,7 @@ pub fn install(window: &WebviewWindow, app: &AppHandle, downloads_dir: &Path) {
 }
 
 fn install_click_forwarding(core: &ICoreWebView2) {
-    let script: Vec<u16> = CLICK_FORWARD_SCRIPT
+    let script: Vec<u16> = click_forward_script()
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
@@ -265,25 +357,33 @@ fn install_click_forwarding(core: &ICoreWebView2) {
     }
 }
 
-fn read_wide(get: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>) -> Option<String> {
+/// Reads a WebView2 owned wide string and frees it. Every `PWSTR` the API hands
+/// back is allocated with `CoTaskMemAlloc`; reading it without freeing leaks
+/// once per event, and these events fire for every download and new window.
+pub(crate) fn read_wide(get: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>) -> Option<String> {
     let mut value = PWSTR::null();
     get(&mut value).ok()?;
-    unsafe { value.to_string() }
-        .ok()
-        .filter(|text| !text.is_empty())
+    if value.is_null() {
+        return None;
+    }
+    let text = unsafe { value.to_string() }.ok();
+    unsafe { CoTaskMemFree(Some(value.0 as *const std::ffi::c_void)) };
+    text.filter(|text| !text.is_empty())
 }
 
 fn download_url(operation: Option<&ICoreWebView2DownloadOperation>) -> Option<Url> {
     let operation = operation?;
-    let mut uri = PWSTR::null();
-    unsafe { operation.Uri(&mut uri) }.ok()?;
-    let text = unsafe { uri.to_string() }.ok()?;
-    text.parse().ok()
+    read_wide(|uri| unsafe { operation.Uri(uri) })?.parse().ok()
 }
 
 /// Toasts when the download completes or fails. The Tauri finished event no
 /// longer exists for these downloads, so the state change carries both.
-fn watch_download(app: &AppHandle, operation: &ICoreWebView2DownloadOperation, name: &str) {
+fn watch_download(
+    app: &AppHandle,
+    operation: &ICoreWebView2DownloadOperation,
+    name: &str,
+    target: PathBuf,
+) {
     let app = app.clone();
     let name = name.to_string();
     let handler = StateChangedEventHandler::create(Box::new(move |sender, _args| {
@@ -297,6 +397,7 @@ fn watch_download(app: &AppHandle, operation: &ICoreWebView2DownloadOperation, n
         }
         if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED.0 {
             log::info!("download finished: {name}");
+            release(&target);
             notify::toast(
                 &app,
                 "Download complete",
@@ -304,6 +405,7 @@ fn watch_download(app: &AppHandle, operation: &ICoreWebView2DownloadOperation, n
             );
         } else if state.0 == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED.0 {
             log::warn!("download failed: {name}");
+            release(&target);
             notify::toast(&app, "Download failed", "The file was not saved.");
         }
         Ok(())
@@ -367,16 +469,40 @@ mod tests {
         ));
     }
 
+    fn allowed_hosts_in_script(script: &str) -> Vec<String> {
+        let marker = "const allowed = [";
+        let start = script.find(marker).expect("the script declares its allowlist");
+        let rest = &script[start + marker.len()..];
+        let end = rest.find(']').expect("the allowlist ends");
+        rest[..end]
+            .split(',')
+            .map(|entry| entry.trim().trim_matches('"').to_string())
+            .filter(|entry| !entry.is_empty())
+            .collect()
+    }
+
     #[test]
-    fn click_script_covers_every_allowed_host() {
-        for host in crate::navigation::ALLOWED_HOSTS {
+    fn click_script_and_the_rust_allowlist_agree_in_both_directions() {
+        let script = click_forward_script();
+        let mut generated = allowed_hosts_in_script(&script);
+        let mut rust: Vec<String> = crate::navigation::ALLOWED_HOSTS
+            .iter()
+            .map(|host| host.to_string())
+            .collect();
+        generated.sort();
+        rust.sort();
+        assert_eq!(
+            generated, rust,
+            "the injected allowlist must be generated from the Rust constant"
+        );
+        for host in &rust {
             assert!(
-                CLICK_FORWARD_SCRIPT.contains(&format!("\"{host}\"")),
+                script.contains(&format!("\"{host}\"")),
                 "the script must allow {host}"
             );
         }
-        assert!(CLICK_FORWARD_SCRIPT.contains("__museExternalLinks"));
-        assert!(CLICK_FORWARD_SCRIPT.contains("window.open(anchor.href, \"_blank\")"));
+        assert!(script.contains("__museExternalLinks"));
+        assert!(script.contains("window.open(anchor.href, \"_blank\")"));
     }
 
     #[test]

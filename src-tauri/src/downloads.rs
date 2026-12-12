@@ -50,6 +50,19 @@ pub fn live_target(dir: &Path, file_name: &str) -> PathBuf {
     target
 }
 
+/// Frees a reserved name when the download ends, cancelled or failed included,
+/// so the next download can use it again instead of climbing the numbers for
+/// the life of the process.
+pub fn release(target: &Path) {
+    let mut reserved = reserved().lock().expect("download reservations");
+    reserved.remove(target);
+}
+
+#[cfg(test)]
+fn reserved_len() -> usize {
+    reserved().lock().expect("download reservations").len()
+}
+
 fn split_name(file_name: &str) -> (&str, Option<&str>) {
     match file_name.rfind('.') {
         Some(index) if index > 0 && index + 1 < file_name.len() => {
@@ -74,8 +87,9 @@ pub fn file_name_from_url(url: &Url) -> String {
     }
 }
 
-/// Strips the characters Windows refuses in a file name, decodes nothing, and
-/// trims leading and trailing dots so a name can never become `.` or `..`.
+/// Strips the characters Windows refuses in a file name, drops control
+/// characters, and trims leading and trailing dots and spaces so a name can
+/// never become `.` or `..` or end in a character Explorer hides.
 pub fn clean_file_name(raw: &str) -> String {
     let cleaned: String = raw
         .chars()
@@ -83,36 +97,68 @@ pub fn clean_file_name(raw: &str) -> String {
             !matches!(
                 character,
                 '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
-            )
+            ) && !character.is_control()
         })
         .collect();
-    cleaned.trim().trim_matches('.').to_string()
+    let trimmed = cleaned.trim().trim_matches('.');
+    if is_reserved_device_name(trimmed) {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9 name a device, not a file,
+/// with or without an extension, and Windows refuses to create them.
+fn is_reserved_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    let stem = stem.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let bytes = stem.as_bytes();
+    if bytes.len() == 4 {
+        let family = &stem[..3];
+        if (family == "COM" || family == "LPT") && (b'1'..=b'9').contains(&bytes[3]) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The file name inside a `Content-Disposition` header, plain or RFC 5987
-/// encoded. `None` when the header carries no name.
+/// encoded. `None` when the header carries no name. A parameter without an `=`
+/// is skipped, and the encoded `filename*` always wins over a plain
+/// `filename`, whatever order the server writes them in.
 pub fn name_from_content_disposition(header: &str) -> Option<String> {
+    let mut plain: Option<String> = None;
+    let mut encoded: Option<String> = None;
+
     for part in header.split(';').skip(1) {
         let part = part.trim();
-        let (key, value) = part.split_once('=')?;
-        let key = key.trim().to_ascii_lowercase();
-        let value = value.trim().trim_matches('"');
-        let decoded = if key == "filename*" {
-            match value.split_once("''") {
-                Some((_, encoded)) => percent_decode(encoded),
-                None => value.to_string(),
-            }
-        } else if key == "filename" {
-            percent_decode(value)
-        } else {
+        let Some((key, value)) = part.split_once('=') else {
             continue;
         };
-        let cleaned = clean_file_name(&decoded);
-        if !cleaned.is_empty() {
-            return Some(cleaned);
+        let key = key.trim().to_ascii_lowercase();
+        let value = value.trim().trim_matches('"');
+        if key == "filename*" {
+            let name = match value.split_once("''") {
+                Some((_, encoded)) => percent_decode(encoded),
+                None => value.to_string(),
+            };
+            let cleaned = clean_file_name(&name);
+            if !cleaned.is_empty() {
+                encoded = Some(cleaned);
+            }
+        } else if key == "filename" {
+            let cleaned = clean_file_name(&percent_decode(value));
+            if !cleaned.is_empty() && plain.is_none() {
+                plain = Some(cleaned);
+            }
         }
     }
-    None
+
+    encoded.or(plain)
 }
 
 /// The file name WebView2 suggests through `ResultFilePath`, when it carries a
@@ -244,6 +290,69 @@ mod tests {
         );
         assert_eq!(name_from_content_disposition("attachment"), None);
         assert_eq!(name_from_content_disposition(""), None);
+    }
+
+    #[test]
+    fn a_parameter_without_a_value_does_not_lose_the_name() {
+        assert_eq!(
+            name_from_content_disposition("attachment; form-data; filename=\"clip.mp4\""),
+            Some("clip.mp4".to_string())
+        );
+    }
+
+    #[test]
+    fn the_encoded_name_wins_whatever_the_order() {
+        let encoded = "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=\"fallback.mp4\"";
+        assert_eq!(
+            name_from_content_disposition(encoded),
+            Some("قلم.mp4".to_string())
+        );
+        let plain_last = "attachment; filename*=UTF-8''%D9%82%D9%84%D9%85.mp4; filename=fallback.mp4";
+        assert_eq!(
+            name_from_content_disposition(plain_last),
+            Some("قلم.mp4".to_string())
+        );
+    }
+
+    #[test]
+    fn control_characters_are_dropped_from_the_name() {
+        let cleaned = clean_file_name("clip\u{0}name\u{7}.mp4");
+        assert_eq!(cleaned, "clipname.mp4");
+        assert!(!cleaned.contains('\u{0}'));
+    }
+
+    #[test]
+    fn reserved_device_names_are_pushed_out_of_the_way() {
+        for name in ["CON", "prn", "Aux.txt", "NUL", "com1", "LPT9.mkv"] {
+            let cleaned = clean_file_name(name);
+            assert!(
+                cleaned.starts_with('_'),
+                "{name} came back as {cleaned}, which Windows refuses"
+            );
+        }
+        assert_eq!(clean_file_name("COM10.txt"), "COM10.txt");
+        assert_eq!(clean_file_name("console.txt"), "console.txt");
+        assert_eq!(clean_file_name("complete.mp4"), "complete.mp4");
+    }
+
+    #[test]
+    fn a_released_reservation_is_reused_by_the_next_download() {
+        let dir = temp_dir("release");
+        let started = reserved_len();
+        let first = live_target(&dir, "cancel-me.txt");
+        let second = live_target(&dir, "cancel-me.txt");
+        assert_eq!(reserved_len(), started + 2);
+        assert_ne!(first, second);
+
+        release(&first);
+        assert_eq!(reserved_len(), started + 1);
+        let reused = live_target(&dir, "cancel-me.txt");
+        assert_eq!(reused, first, "the released name should be free again");
+
+        release(&first);
+        release(&second);
+        release(&reused);
+        assert_eq!(reserved_len(), started);
     }
 
     #[test]

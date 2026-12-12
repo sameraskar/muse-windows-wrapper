@@ -7,9 +7,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PERMISSION_STATE_DENY,
 };
 use webview2_com::PermissionRequestedEventHandler;
-use windows::core::PWSTR;
 
-use crate::navigation::{is_allowed_host, origin_label};
+use crate::navigation::{is_muse_host, origin_label};
+use crate::webview_hooks::read_wide;
 
 /// Windows reports every WebView2 permission request here, and the decision is
 /// made in Rust. The page never gets a native API to ask through.
@@ -29,13 +29,11 @@ pub fn install(window: &WebviewWindow) {
                 return Ok(());
             };
             let mut kind = COREWEBVIEW2_PERMISSION_KIND(0);
-            let mut uri = PWSTR::null();
             let kind_ok = unsafe { args.PermissionKind(&mut kind) }.is_ok();
-            let uri_ok = unsafe { args.Uri(&mut uri) }.is_ok();
-            if !kind_ok || !uri_ok {
+            let text = read_wide(|uri| unsafe { args.Uri(uri) }).unwrap_or_default();
+            if !kind_ok {
                 return Ok(());
             }
-            let text = unsafe { uri.to_string() }.unwrap_or_default();
             let url: tauri::Url = match text.parse() {
                 Ok(url) => url,
                 Err(_) => return Ok(()),
@@ -68,7 +66,7 @@ fn decide(
     url: &tauri::Url,
 ) -> Option<COREWEBVIEW2_PERMISSION_STATE> {
     let host = url.host_str().unwrap_or_default();
-    let allowed_host = is_allowed_host(host);
+    let allowed_host = is_muse_host(host);
 
     let state = if !allowed_host {
         COREWEBVIEW2_PERMISSION_STATE_DENY
@@ -97,4 +95,64 @@ fn decide(
         state.0
     );
     Some(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(kind: COREWEBVIEW2_PERMISSION_KIND, url: &tauri::Url) -> Option<i32> {
+        decide(kind, url).map(|state| state.0)
+    }
+
+    #[test]
+    fn microphone_and_camera_are_allowed_on_muse_ai_only() {
+        let muse: tauri::Url = "https://muse.ai/chat".parse().expect("muse url");
+        let partner: tauri::Url = "https://facebook.com/page".parse().expect("partner url");
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, &muse),
+            Some(COREWEBVIEW2_PERMISSION_STATE_ALLOW.0)
+        );
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_CAMERA, &muse),
+            Some(COREWEBVIEW2_PERMISSION_STATE_ALLOW.0)
+        );
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, &partner),
+            Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+        );
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_CAMERA, &partner),
+            Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+        );
+    }
+
+    #[test]
+    fn what_muse_ai_does_not_need_is_denied() {
+        let muse: tauri::Url = "https://muse.ai/chat".parse().expect("muse url");
+        for kind in [
+            COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        ] {
+            assert_eq!(
+                state(kind, &muse),
+                Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+            );
+        }
+    }
+
+    #[test]
+    fn an_allowed_navigation_host_that_is_not_muse_ai_gets_nothing() {
+        // facebook.com stays inside the window for sign in, but it never gets a
+        // native permission from the shell.
+        let partner: tauri::Url = "https://www.facebook.com/dialog".parse().expect("url");
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, &partner),
+            Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+        );
+        assert_eq!(
+            state(COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, &partner),
+            Some(COREWEBVIEW2_PERMISSION_STATE_DENY.0)
+        );
+    }
 }

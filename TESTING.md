@@ -1,12 +1,12 @@
-# Testing Muse 1.0.0
+# Testing Muse 1.1.0
 
-This is the v1 acceptance script. Anyone can run it on their own Windows machine:
+This is the acceptance script. Anyone can run it on their own Windows machine:
 do the steps in order, write the result in the table at the end, and compare
 weight against the frozen bar below. It is written for a tester, not a developer:
 nothing here needs a command prompt except where it says so.
 
-Installer for this run: `Muse_1.0.0_x64-setup.exe`, attached to the GitHub
-release `v1.0.0`.
+Installer for this run: `Muse_1.1.0_x64-setup.exe`, attached to the GitHub
+release `v1.1.0`.
 
 ## Frozen v1 regression bar
 
@@ -52,7 +52,7 @@ fail (see Before you start).
 
 ## Before you start
 
-1. Install `Muse_1.0.0_x64-setup.exe`. If Windows shows the blue SmartScreen
+1. Install `Muse_1.1.0_x64-setup.exe`. If Windows shows the blue SmartScreen
    box, choose **More info**, then **Run anyway**. It appears because the
    installer is not code signed.
 2. Turn notifications on: **Settings**, **System**, **Notifications**. The Muse
@@ -174,8 +174,46 @@ result.
 
 Uninstall from **Settings**, **Apps**, **Installed apps**. The uninstaller asks
 whether to delete the application data; leave it unticked. Reinstall
-`Muse_1.0.0_x64-setup.exe` and start it: still signed in, window position and
+`Muse_1.1.0_x64-setup.exe` and start it: still signed in, window position and
 tray settings unchanged.
+
+### 18. Automatic update prompt
+
+With a newer release published, quit and start Muse and wait half a minute (the
+first check waits 15 seconds). A native dialog appears with **Update now**,
+**Later** and **View release notes**.
+
+- Press **View release notes**: the browser opens the release page and Muse stays
+  on the current version.
+- Press **Later**: the dialog closes, `dismissed_version` in the config file now
+  holds the newer version, and restarting Muse does not prompt again on its own.
+- Right click the tray and press **Check for updates**: the same dialog appears
+  even though the automatic prompt was dismissed.
+- Press **Update now**: the signed installer downloads and runs in passive mode,
+  Muse restarts on the new version.
+
+To test the failure path, disconnect the network and press **Check for updates**:
+a toast says the update server could not be reached, and Muse keeps working.
+
+### 19. Crash log and support zip
+
+Right click the tray and press **Save log for support**. The support folder opens
+with a zip inside, and a browser tab opens a prefilled GitHub issue with the
+version and the zip name in the body. Open the zip: it holds the log files, and
+the log holds origins only, never page text, never full URLs, never anything you
+typed.
+
+If Muse ever crashes, the log gains a line `panic at <file>:<line>: <message>`
+instead of ending mid sentence. If the page itself stops responding, a dialog
+offers to reload it.
+
+### 20. Download names
+
+On muse.ai, start a download whose `Content-Disposition` name contains a slash or
+a colon; the saved file has those characters removed and nothing else changed.
+Then download the same file twice in a row: the second is `name (1).ext`, and a
+third download started after the first finishes is not numbered for the first
+one's sake.
 
 ## Results
 
@@ -198,6 +236,9 @@ tray settings unchanged.
 | 15 | GPU acceleration off | | |
 | 16 | Single instance | | |
 | 17 | Uninstall keeps the profile | | |
+| 18 | Automatic update prompt | | |
+| 19 | Crash log and support zip | | |
+| 20 | Download names | | |
 
 Weight, filled in from Task Manager:
 
@@ -210,7 +251,8 @@ Weight, filled in from Task Manager:
 
 ## When something fails
 
-Write the test number, the pass or fail, and what you saw. Then open
-`%LOCALAPPDATA%\com.samer.musewrapper\logs\muse.log`, copy the last 50 lines,
-and send them with the report. The log records origins only, never page text,
-never full URLs and never anything you typed.
+Write the test number, the pass or fail, and what you saw. Then, with Muse
+running, right click the tray and press **Save log for support**: a zip lands in
+the support folder and a prefilled GitHub issue opens in your browser. Attach the
+zip to that issue and send it. The log records origins only, never page text,
+never full URLs and never anything you typed. The zip is not uploaded for you.

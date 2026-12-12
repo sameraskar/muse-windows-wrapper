@@ -1,6 +1,8 @@
-use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
 use tauri::Url;
+
+/// The hosts that are muse.ai itself. Native permissions are granted only here,
+/// never to a sign in partner that happens to be allowlisted for navigation.
+pub const MUSE_HOSTS: &[&str] = &["muse.ai"];
 
 /// Hosts allowed inside the window. The sign in flow may need one more; add it
 /// narrowly here and record why in CHANGELOG.md.
@@ -15,8 +17,17 @@ pub const ALLOWED_HOSTS: &[&str] = &[
 ];
 
 pub fn is_allowed_host(host: &str) -> bool {
+    host_is_in(host, ALLOWED_HOSTS)
+}
+
+/// True only for muse.ai itself, however it is prefixed or cased.
+pub fn is_muse_host(host: &str) -> bool {
+    host_is_in(host, MUSE_HOSTS)
+}
+
+fn host_is_in(host: &str, hosts: &[&str]) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    ALLOWED_HOSTS
+    hosts
         .iter()
         .any(|allowed| host == *allowed || host.ends_with(&format!(".{allowed}")))
 }
@@ -26,25 +37,16 @@ pub fn is_allowed(url: &Url) -> bool {
         && url.host_str().map(is_allowed_host).unwrap_or_default()
 }
 
+/// The local page shown when muse.ai cannot load at all. Served by Tauri's asset
+/// protocol on Windows, which is http rather than https by default.
+pub const OFFLINE_PAGE: &str = "http://tauri.localhost/offline.html";
+
 /// Scheme and host only. Never the path, never the query, never anything typed.
 pub fn origin_label(url: &Url) -> String {
     match (url.scheme(), url.host_str()) {
         (scheme, Some(host)) => format!("{scheme}://{host}"),
         (scheme, None) => scheme.to_string(),
     }
-}
-
-/// A cheap reachability probe before the window is created, so a machine with no
-/// network gets the offline page instead of a blank WebView.
-pub fn start_url_reachable(host: &str) -> bool {
-    let target = format!("{host}:443");
-    let Ok(addresses) = target.to_socket_addrs() else {
-        log::warn!("could not resolve {host}");
-        return false;
-    };
-    addresses
-        .take(3)
-        .any(|address| TcpStream::connect_timeout(&address, Duration::from_secs(3)).is_ok())
 }
 
 #[cfg(test)]
