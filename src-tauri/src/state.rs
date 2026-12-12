@@ -8,6 +8,10 @@ use crate::config::Config;
 pub const WINDOW_LABEL: &str = "main";
 pub const START_URL: &str = "https://muse.ai";
 
+/// Passed by the autostart entry so a launch from the registry is known to be
+/// an automatic one.
+pub const AUTOSTART_ARG: &str = "--autostart";
+
 /// Where the shell is in its life cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {

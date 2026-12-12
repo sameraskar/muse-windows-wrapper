@@ -28,8 +28,7 @@ use webview2_com::{
     ExecuteScriptCompletedHandler, NavigationCompletedEventHandler, NewWindowRequestedEventHandler,
     ProcessFailedEventHandler, StateChangedEventHandler,
 };
-use windows::core::{Interface, PCWSTR, PWSTR};
-use windows::Win32::Foundation::BOOL;
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows::Win32::System::Com::CoTaskMemFree;
 
 use crate::downloads::{

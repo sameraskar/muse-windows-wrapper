@@ -3,14 +3,13 @@
 //! page is suspended or the window is destroyed.
 
 use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Foundation::BOOL;
 use windows::Win32::UI::Controls::{
     TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
     TDF_POSITION_RELATIVE_TO_WINDOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, IDNO, IDOK, IDYES, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL,
-    MB_SETFOREGROUND, MB_TOPMOST, MB_YESNOCANCEL, MESSAGEBOX_STYLE,
+    MB_SETFOREGROUND, MB_TOPMOST, MB_YESNOCANCEL, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE,
 };
 
 /// The answer to the update prompt. Closing the dialog counts as Later.
@@ -25,7 +24,7 @@ const UPDATE_NOW: i32 = 1000;
 const LATER: i32 = 1001;
 const VIEW_NOTES: i32 = 1002;
 
-fn ask(title: &str, body: &str, style: MESSAGEBOX_STYLE) -> i32 {
+fn ask(title: &str, body: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let title = HSTRING::from(title);
     let body = HSTRING::from(body);
     unsafe { MessageBoxW(None, &body, &title, style | MB_TOPMOST | MB_SETFOREGROUND) }
@@ -75,8 +74,8 @@ pub fn ask_install_update(version: &str, notes: &str) -> Choice {
         TaskDialogIndirect(
             &config,
             Some(&mut pressed as *mut i32),
-            None::<*mut i32>,
-            None::<*mut BOOL>,
+            None,
+            None,
         )
     };
     match shown {
