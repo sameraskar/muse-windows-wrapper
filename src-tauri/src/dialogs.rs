@@ -70,14 +70,7 @@ pub fn ask_install_update(version: &str, notes: &str) -> Choice {
     };
 
     let mut pressed = 0i32;
-    let shown = unsafe {
-        TaskDialogIndirect(
-            &config,
-            Some(&mut pressed as *mut i32),
-            None,
-            None,
-        )
-    };
+    let shown = unsafe { TaskDialogIndirect(&config, Some(&mut pressed as *mut i32), None, None) };
     match shown {
         Ok(()) => match pressed {
             UPDATE_NOW => Choice::Install,
