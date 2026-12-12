@@ -373,14 +373,6 @@ pub fn quit(app: &AppHandle) {
     app.exit(0);
 }
 
-pub fn save_config(app: &AppHandle) {
-    let core = app.state::<AppCore>();
-    let config = core.config_snapshot();
-    if let Err(error) = config::save(&core.paths.config_file, &config) {
-        log::warn!("could not save the config: {error}");
-    }
-}
-
 /// Changes and writes the config as one locked step.
 pub fn change_config(app: &AppHandle, change: impl FnOnce(&mut Config)) {
     let core = app.state::<AppCore>();

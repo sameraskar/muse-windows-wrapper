@@ -97,10 +97,6 @@ impl AppCore {
         self.config.lock().expect("config lock").clone()
     }
 
-    pub fn set_config(&self, config: Config) {
-        *self.config.lock().expect("config lock") = config;
-    }
-
     /// Reads, changes and writes the config as one step under one lock, so two
     /// changes made at the same moment cannot overwrite each other.
     pub fn update_config<T>(
